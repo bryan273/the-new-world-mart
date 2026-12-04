@@ -581,6 +581,19 @@ export class StoreWorld {
 
   private hemiLight!: THREE.HemisphereLight;
   private counterSpotLight!: THREE.PointLight;
+  // V4.3 3D Target Highlight & Above-Prop Beacon
+  private targetBeaconGroup!: THREE.Group;
+  private targetBeaconRing!: THREE.Mesh;
+  private targetBeaconChevron!: THREE.Mesh;
+  private targetBeaconMat!: THREE.MeshBasicMaterial;
+  private highlightedObject: THREE.Object3D | null = null;
+  private highlightedSavedEmissive = new Map<
+    THREE.MeshStandardMaterial,
+    { color: number; intensity: number }
+  >();
+  private highlightBox = new THREE.Box3();
+  private highlightCenter = new THREE.Vector3();
+
   private ceilingBaseMultipliers: number[] = [];
   private anomalyPresent = false;
   private lightningLight!: THREE.PointLight;
@@ -648,6 +661,108 @@ export class StoreWorld {
     this.buildMidnightStreetDiorama();
     this.buildRainVfx();
     this.setupCctvCameras();
+    this.buildTargetBeacon();
+  }
+
+  private buildTargetBeacon(): void {
+    this.targetBeaconGroup = new THREE.Group();
+    this.targetBeaconMat = new THREE.MeshBasicMaterial({
+      color: 0x52ffca,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    const ringGeo = new THREE.RingGeometry(0.11, 0.16, 28);
+    this.targetBeaconRing = new THREE.Mesh(ringGeo, this.targetBeaconMat);
+    this.targetBeaconRing.rotation.x = -Math.PI / 2;
+
+    const coneGeo = new THREE.ConeGeometry(0.085, 0.19, 4);
+    this.targetBeaconChevron = new THREE.Mesh(coneGeo, this.targetBeaconMat);
+    this.targetBeaconChevron.rotation.x = Math.PI;
+    this.targetBeaconChevron.position.y = 0.24;
+
+    this.targetBeaconGroup.add(this.targetBeaconRing, this.targetBeaconChevron);
+    this.targetBeaconGroup.renderOrder = 999;
+    this.targetBeaconGroup.visible = false;
+    this.scene.add(this.targetBeaconGroup);
+  }
+
+  public getInteractableObject(id: string): THREE.Object3D | null {
+    for (const entry of this.interactables) {
+      if (entry.id === id) return entry.object;
+    }
+    const item = this.items.get(id);
+    return item ? item.mesh : null;
+  }
+
+  public getObjectTopWorldPos(obj: THREE.Object3D, out = new THREE.Vector3()): THREE.Vector3 {
+    obj.updateMatrixWorld(true);
+    this.highlightBox.setFromObject(obj);
+    if (this.highlightBox.isEmpty()) {
+      obj.getWorldPosition(out);
+      out.y += 0.35;
+      return out;
+    }
+    this.highlightBox.getCenter(this.highlightCenter);
+    out.set(this.highlightCenter.x, this.highlightBox.max.y + 0.16, this.highlightCenter.z);
+    return out;
+  }
+
+  private clearObjectEmissiveHighlight(): void {
+    for (const [mat, saved] of this.highlightedSavedEmissive.entries()) {
+      mat.emissive.setHex(saved.color);
+      mat.emissiveIntensity = saved.intensity;
+    }
+    this.highlightedSavedEmissive.clear();
+    this.highlightedObject = null;
+  }
+
+  public updateTargetHighlight(
+    targetObj: THREE.Object3D | null,
+    elapsed: number,
+    colorHex = 0x52ffca
+  ): THREE.Vector3 | null {
+    if (this.highlightedObject !== targetObj) {
+      this.clearObjectEmissiveHighlight();
+      if (targetObj) {
+        this.highlightedObject = targetObj;
+        targetObj.traverse((child) => {
+          if (!(child instanceof THREE.Mesh)) return;
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial && !this.highlightedSavedEmissive.has(m)) {
+              this.highlightedSavedEmissive.set(m, {
+                color: m.emissive.getHex(),
+                intensity: m.emissiveIntensity,
+              });
+            }
+          }
+        });
+      }
+    }
+
+    if (!targetObj || !targetObj.visible) {
+      this.targetBeaconGroup.visible = false;
+      return null;
+    }
+
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
+    for (const mat of this.highlightedSavedEmissive.keys()) {
+      mat.emissive.setHex(colorHex);
+      mat.emissiveIntensity = 0.28 + pulse * 0.48;
+    }
+
+    const topPos = this.getObjectTopWorldPos(targetObj);
+    this.targetBeaconMat.color.setHex(colorHex);
+    this.targetBeaconMat.opacity = 0.72 + pulse * 0.28;
+    this.targetBeaconGroup.position.copy(topPos);
+    const scale = 0.92 + pulse * 0.22;
+    this.targetBeaconRing.scale.set(scale, scale, 1);
+    this.targetBeaconChevron.position.y = 0.22 + Math.sin(elapsed * 5.2) * 0.06;
+    this.targetBeaconChevron.rotation.y = elapsed * 2.2;
+    this.targetBeaconGroup.visible = true;
+    return topPos;
   }
 
   private paintInitialCounterCctvScreen(): void {
@@ -1119,7 +1234,7 @@ export class StoreWorld {
     counterProp.position.set(-5.0, 0, 2.85);
     counterProp.rotation.y = Math.PI;
     this.scene.add(counterProp);
-    this.addCollider(-7.1, -2.9, 2.35, 3.35, 'checkout_counter');
+    this.addCollider(-6.85, -3.15, 2.42, 3.28, 'checkout_counter');
 
     // Anti-fatigue rubber mat behind counter (at z = 1.75 where clerk stands)
     const mat = new THREE.Mesh(
@@ -3180,14 +3295,16 @@ export class StoreWorld {
   }
 
   private setupCctvCameras(): void {
-    // Tactical Kopdes-style 4 cameras:
-    // CAM01: Entrance & Street | CAM02: Rear-Queue angle behind customer facing counter
-    // CAM03: Central Aisles & Cold Chiller | CAM04: Warehouse / Gudang
+    // V4.3 Re-aimed Tactical 4-Camera Coverage:
+    // CAM01: Entrance Glass Doors & Front Floor (shows arriving/departing shoppers)
+    // CAM02: Elevated 3/4 Counter View (shows BOTH Clerk behind register AND Customer in front!)
+    // CAM03: Wide Diagonal Main Aisles & Chillers (shows browsing shoppers)
+    // CAM04: Backroom / Warehouse Corridor
     this.cctvCameras.push(
-      { id: 'CAM01', pos: new THREE.Vector3(-4.2, 3.25, 9.8), lookAt: new THREE.Vector3(0.4, 1.2, 11.2) },
-      { id: 'CAM02', pos: new THREE.Vector3(-5.0, 2.75, 6.8), lookAt: new THREE.Vector3(-5.0, 1.25, 2.85) },
-      { id: 'CAM03', pos: new THREE.Vector3(6.2, 3.25, 4.6), lookAt: new THREE.Vector3(4.2, 1.1, -0.8) },
-      { id: 'CAM04', pos: new THREE.Vector3(-6.8, 3.25, -5.3), lookAt: new THREE.Vector3(-2.5, 1.1, -8.5) }
+      { id: 'CAM01', pos: new THREE.Vector3(-3.8, 3.2, 9.6), lookAt: new THREE.Vector3(0.0, 1.1, 6.2) },
+      { id: 'CAM02', pos: new THREE.Vector3(-1.6, 3.05, 6.2), lookAt: new THREE.Vector3(-5.0, 1.2, 2.6) },
+      { id: 'CAM03', pos: new THREE.Vector3(5.8, 3.2, 7.6), lookAt: new THREE.Vector3(0.5, 1.1, 0.2) },
+      { id: 'CAM04', pos: new THREE.Vector3(-6.8, 3.2, -5.2), lookAt: new THREE.Vector3(-1.5, 1.1, -8.5) }
     );
   }
 

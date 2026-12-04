@@ -258,15 +258,22 @@ export class InputManager {
     }
 
     // Arrow Keys = Smooth Camera Look (Yaw Left/Right, Pitch Up/Down)
-    const keyLookSpeed = 0.036;
-    if (this.pressed.has('ArrowLeft')) this.lookDeltaX -= keyLookSpeed;
-    if (this.pressed.has('ArrowRight')) this.lookDeltaX += keyLookSpeed;
-    if (this.pressed.has('ArrowUp')) this.lookDeltaY -= keyLookSpeed * 0.78;
-    if (this.pressed.has('ArrowDown')) this.lookDeltaY += keyLookSpeed * 0.78;
+    const keyLookSpeed = 0.048;
+    let keyX = 0;
+    let keyY = 0;
+    if (this.pressed.has('ArrowLeft')) keyX -= keyLookSpeed;
+    if (this.pressed.has('ArrowRight')) keyX += keyLookSpeed;
+    if (this.pressed.has('ArrowUp')) keyY -= keyLookSpeed * 0.78;
+    if (this.pressed.has('ArrowDown')) keyY += keyLookSpeed * 0.78;
 
-    // Gentle low-pass smoothing on look delta to avoid frame-spike jitters
-    this.smoothLookX = this.smoothLookX * 0.24 + this.lookDeltaX * 0.76;
-    this.smoothLookY = this.smoothLookY * 0.24 + this.lookDeltaY * 0.76;
+    // Smooth arrow-key ramp while keeping mouse pointer-lock crisp and 1:1
+    this.smoothLookX = this.smoothLookX * 0.62 + keyX * 0.38;
+    this.smoothLookY = this.smoothLookY * 0.62 + keyY * 0.38;
+    if (Math.abs(this.smoothLookX) < 0.0001 && keyX === 0) this.smoothLookX = 0;
+    if (Math.abs(this.smoothLookY) < 0.0001 && keyY === 0) this.smoothLookY = 0;
+
+    const rawX = this.lookDeltaX + this.smoothLookX;
+    const rawY = this.lookDeltaY + this.smoothLookY;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
 
@@ -274,10 +281,8 @@ export class InputManager {
     const sens = s.lookSensitivity;
     const inv = s.invertY ? -1 : 1;
 
-    const outX = Math.abs(this.smoothLookX) < 0.00005 ? 0 : this.smoothLookX * sens;
-    const outY = Math.abs(this.smoothLookY) < 0.00005 ? 0 : this.smoothLookY * sens * inv;
-    this.smoothLookX *= 0.22;
-    this.smoothLookY *= 0.22;
+    const outX = Math.abs(rawX) < 0.00005 ? 0 : rawX * sens;
+    const outY = Math.abs(rawY) < 0.00005 ? 0 : rawY * sens * inv;
 
     return {
       moveX,

@@ -96,6 +96,7 @@ export class Soundscape {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private ambienceGain: GainNode | null = null;
+  private ambienceFilter: BiquadFilterNode | null = null;
   private sfxGain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
   private started = false;
@@ -149,10 +150,15 @@ export class Soundscape {
       this.compressor.release.value = 0.14;
 
       this.ambienceGain = this.ctx.createGain();
+      this.ambienceFilter = this.ctx.createBiquadFilter();
+      this.ambienceFilter.type = 'lowpass';
+      this.ambienceFilter.frequency.value = 18000;
+      this.ambienceFilter.Q.value = 0.7;
       this.sfxGain = this.ctx.createGain();
       this.voiceGain = this.ctx.createGain();
 
-      this.ambienceGain.connect(this.masterGain);
+      this.ambienceGain.connect(this.ambienceFilter);
+      this.ambienceFilter.connect(this.masterGain);
       this.sfxGain.connect(this.masterGain);
       this.voiceGain.connect(this.masterGain);
       this.masterGain.connect(this.compressor);
@@ -392,6 +398,80 @@ export class Soundscape {
     // Subtly detune convenience-store chime loop when an anomaly is inside
     this.bgmSource.playbackRate.setTargetAtTime(active ? 0.945 : 1.0, now, 0.9);
     this.bgmGain.gain.setTargetAtTime(active ? 0.1 : 0.14, now, 0.6);
+  }
+
+  public setHidingAcoustics(hiding: boolean): void {
+    if (!this.ctx || !this.ambienceFilter) return;
+    const now = this.ctx.currentTime;
+    this.ambienceFilter.frequency.setTargetAtTime(hiding ? 620 : 18000, now, 0.18);
+  }
+
+  public playHeartbeatThump(intensity = 0.65): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const amp = Math.max(0.12, Math.min(0.45, intensity * 0.36));
+
+    // Authentic lub-dub heartbeat pair
+    const beats = [
+      { delay: 0, f0: 66, f1: 38, peak: amp },
+      { delay: 0.17, f0: 56, f1: 34, peak: amp * 0.72 },
+    ];
+    for (const b of beats) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(b.f0, now + b.delay);
+      osc.frequency.exponentialRampToValueAtTime(b.f1, now + b.delay + 0.12);
+      gain.gain.setValueAtTime(0.0001, now + b.delay);
+      gain.gain.linearRampToValueAtTime(b.peak, now + b.delay + 0.022);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + b.delay + 0.15);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now + b.delay);
+      osc.stop(now + b.delay + 0.17);
+    }
+  }
+
+  public playBreathInhale(): void {
+    if (!this.ctx || !this.sfxGain || !this.pinkNoiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkNoiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(750, now);
+    bp.frequency.linearRampToValueAtTime(1150, now + 0.34);
+    bp.Q.value = 1.6;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.42);
+  }
+
+  public playBreathExhale(gasp = false): void {
+    if (!this.ctx || !this.sfxGain || !this.pinkNoiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkNoiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(gasp ? 1350 : 920, now);
+    bp.frequency.exponentialRampToValueAtTime(480, now + (gasp ? 0.52 : 0.38));
+    bp.Q.value = gasp ? 1.1 : 1.8;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(gasp ? 0.28 : 0.16, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (gasp ? 0.56 : 0.42));
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.6);
   }
 
   public playLocalizedVo(line: LocalizedVoLine, gainVal = 0.62): void {

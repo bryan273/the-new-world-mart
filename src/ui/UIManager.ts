@@ -74,6 +74,7 @@ export class UIManager {
   private pinboardExpanded = false;
   private quickbarEl!: HTMLDivElement;
   private meterEl!: HTMLDivElement;
+  private stealthVignetteEl!: HTMLDivElement;
   private changeStripEl!: HTMLDivElement;
   private crosshairEl!: HTMLDivElement;
   private promptBtn!: HTMLButtonElement;
@@ -250,6 +251,11 @@ export class UIManager {
       this.actions.onToggleHide();
     });
 
+    // Claustrophobic Stealth / Hold-Breath Vignette Overlay
+    this.stealthVignetteEl = document.createElement('div');
+    this.stealthVignetteEl.className = 'stealth-vignette hidden';
+    this.stealthVignetteEl.id = 'hud-stealth-vignette';
+
     // Composure / Hold-Breath Meter Strip
     this.meterEl = document.createElement('div');
     this.meterEl.className = 'meter-strip hidden';
@@ -305,6 +311,7 @@ export class UIManager {
     bottomCenterStack.append(this.meterEl, this.changeStripEl, this.promptBtn, this.subtitleEl);
 
     this.hudLayer.append(
+      this.stealthVignetteEl,
       topBar,
       this.pointerLockHintEl,
       this.waypointEl,
@@ -545,6 +552,16 @@ export class UIManager {
     const d = getDict();
     const clk = formatShiftClock(snapshot.shiftMinutes);
     if (this.clockEl.textContent !== clk) this.clockEl.textContent = clk;
+
+    // Claustrophobic Stealth Vignette while hiding / holding breath
+    if (snapshot.playerHiding) {
+      this.stealthVignetteEl.classList.remove('hidden');
+      this.stealthVignetteEl.classList.toggle('holding', snapshot.holdingBreath);
+      this.stealthVignetteEl.classList.toggle('critical', snapshot.breathStamina < 28);
+    } else {
+      this.stealthVignetteEl.classList.add('hidden');
+      this.stealthVignetteEl.classList.remove('holding', 'critical');
+    }
 
     // 3-Strike Pips + Shift Wage (only rebuild DOM when values change!)
     const statsSig = `${getLocale()}|${snapshot.strikes}|${snapshot.wagesEarned.toFixed(2)}`;
@@ -1030,42 +1047,52 @@ export class UIManager {
     this.activeModal = 'rulebook';
     this.actions.onOverlayStateChange(true);
     const d = getDict();
-    const cardUrls = [
-      './media/rule_card_01.webp',
-      './media/rule_card_02.webp',
-      './media/rule_card_03.webp',
-      './media/rule_card_04.webp',
+    const svgs = [
+      `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="12" rx="2"/><circle cx="12" cy="11" r="2.5"/><path d="M8 21h8M12 17v4"/></svg>`,
+      `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h10M7 14h6"/><circle cx="17" cy="14" r="1.5"/></svg>`,
+      `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>`,
+      `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M12 8v4M12 16h.01"/></svg>`,
     ];
+    const stampText = getLocale() === 'zh' ? '夜班守则 · 04号分店' : 'NIGHT SHIFT · BRANCH #04';
+    const clerkNote =
+      getLocale() === 'zh'
+        ? '13号店员手记: 千万别信凌晨2点电话里加的第6条规则。用紫光笔 [V] 照它。'
+        : 'Clerk #13 margin note: Do NOT trust Rule #6 from the 02:00 AM phone call. Shine UV [V] on it.';
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="rulebook-modal">
-        <div class="modal-card" style="max-width:860px">
-          <div class="modal-header">
-            <div>
-              <h2 class="modal-title">${d.rulebookUi.title}</h2>
-              <div style="font-size:12px;color:var(--muted)">${d.rulebookUi.subtitle}</div>
-            </div>
-            <button class="btn" id="btn-close-rulebook">${d.hud.close}</button>
-          </div>
-          ${
-            scrambled
-              ? `<div class="rule-item scrambled" style="margin-bottom:12px"><b>${d.rulebookUi.corruptedBanner}</b></div>`
-              : `<div style="font-size:12px;color:var(--green);margin-bottom:10px">${d.rulebookUi.verifiedStamp}</div>`
-          }
-          <div class="rule-cards-grid">
-            ${d.v4.ruleCards
-              .map(
-                (card, idx) => `
-              <div class="rule-visual-card">
-                <img src="${cardUrls[idx]}" alt="${card.title}" loading="lazy" />
-                <div class="rule-visual-card-body">
-                  <div class="rule-visual-card-title">${card.title}</div>
-                  <div class="rule-visual-card-caption">${card.caption}</div>
-                </div>
+        <div class="clipboard-frame">
+          <div class="clipboard-metal-clip"></div>
+          <div class="clipboard-paper">
+            <div class="clipboard-top-row">
+              <div>
+                <div class="clipboard-stamp">${stampText}</div>
+                <h2 class="clipboard-title">${d.rulebookUi.title}</h2>
+                <div class="clipboard-subtitle">${d.rulebookUi.subtitle}</div>
               </div>
-            `
-              )
-              .join('')}
+              <button class="clipboard-close-btn" id="btn-close-rulebook">${d.hud.close}</button>
+            </div>
+            ${
+              scrambled
+                ? `<div class="clipboard-alert">${d.rulebookUi.corruptedBanner}</div>`
+                : `<div class="clipboard-verified">${d.rulebookUi.verifiedStamp}</div>`
+            }
+            <div class="clipboard-rules-list">
+              ${d.v4.ruleCards
+                .map(
+                  (card, idx) => `
+                <div class="clipboard-rule-row">
+                  <div class="clipboard-rule-icon">${svgs[idx % svgs.length]}</div>
+                  <div class="clipboard-rule-copy">
+                    <div class="clipboard-rule-title"><span class="clipboard-rule-num">0${idx + 1}.</span> ${card.title}</div>
+                    <div class="clipboard-rule-caption">${card.caption}</div>
+                  </div>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+            <div class="clipboard-margin-note">${clerkNote}</div>
           </div>
         </div>
       </div>

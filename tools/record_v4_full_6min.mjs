@@ -7,7 +7,7 @@ const ROOT = process.cwd();
 const AUDIO_DIR = path.join(ROOT, 'public', 'audio');
 const FRAME_DIR = path.join(ROOT, 'tests', 'e2e', 'video_frames_v4_full');
 const WAV_PATH = path.join(FRAME_DIR, 'full_gameplay_audio.wav');
-const OUT_MP4 = path.join(ROOT, 'PENGUIN_MART_V4_Full_Gameplay_5min.mp4');
+const OUT_MP4 = path.join(ROOT, 'PENGUIN_MART_V4_3_Full_Gameplay_EN.mp4');
 
 fs.rmSync(FRAME_DIR, { recursive: true, force: true });
 fs.mkdirSync(FRAME_DIR, { recursive: true });
@@ -66,11 +66,11 @@ function buildFullStereoMixWav(totalSec, cues, outPath) {
     steps: decodeOggStereo44k('sfx_wet_footsteps_slow.ogg'),
     sting: decodeOggStereo44k('sfx_anomaly_jumpscare_sting.ogg'),
     drone: decodeOggStereo44k('sfx_03am_blackout_drone.ogg'),
-    voIntro: decodeOggStereo44k('vo_zh_intro_narrator.ogg'),
-    voBrief: decodeOggStereo44k('vo_zh_phone_briefing.ogg'),
-    vo2am: decodeOggStereo44k('vo_zh_phone_2am_trap.ogg'),
-    vo3am: decodeOggStereo44k('vo_zh_pa_3am_warning.ogg'),
-    voPolite: decodeOggStereo44k('vo_zh_polite_excuse.ogg'),
+    voIntro: decodeOggStereo44k('vo_en_intro_narrator.ogg'),
+    voBrief: decodeOggStereo44k('vo_en_phone_briefing.ogg'),
+    vo2am: decodeOggStereo44k('vo_en_phone_2am_trap.ogg'),
+    vo3am: decodeOggStereo44k('vo_en_pa_3am_warning.ogg'),
+    voPolite: decodeOggStereo44k('vo_en_polite_excuse.ogg'),
     whisper1: decodeOggStereo44k('vo_anomaly_whisper_1.ogg'),
     whisper2: decodeOggStereo44k('vo_anomaly_whisper_2.ogg'),
     boss1: decodeOggStereo44k('vo_boss_double_layer_1.ogg'),
@@ -170,17 +170,14 @@ async function run() {
     }
   }
 
-  // [0:00 - 0:22] 1. Title Screen, Language Switch (ZH <-> EN), Settings
-  console.log('[5-Min Gameplay] 1/12 Title Screen & Settings...');
+  // [0:00 - 0:22] 1. Title Screen, Switch to English (EN Primary), Settings
+  console.log('[EN Gameplay] 1/12 Title Screen (English Primary) & Settings...');
   await page.goto('http://127.0.0.1:4173', { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
+  await page.locator('#btn-title-quick-lang').click(); // Switch immediately to English!
   await hold(5.0);
-  await page.locator('#btn-title-quick-lang').click();
-  await hold(4.0);
-  await page.locator('#btn-title-quick-lang').click();
-  await hold(3.0);
   await page.locator('#btn-settings').click();
-  await hold(4.5);
+  await hold(4.0);
   await page.locator('#btn-close-settings').click();
   await hold(2.0);
 
@@ -206,13 +203,10 @@ async function run() {
   await page.evaluate(() => window.__GAME_DEBUG__.setVars({ clockedIn: true }));
   await hold(2.5);
 
-  // Step 2: Turn back to counter, open [Tab] 4-Card Illustrated Guide (pins #hud-rule-pinboard!)
+  // Step 2: Turn back to counter, open [Tab] Diegetic Shift Clipboard (pins #hud-rule-pinboard!)
   await glide(-6.9, 2.25, Math.PI * 0.52, -5.0, 1.65, Math.PI, 2.5);
   await page.keyboard.press('Tab');
-  await hold(6.0);
-  await page.evaluate(() => window.__GAME_DEBUG__.setLocale('en'));
-  await hold(3.5);
-  await page.evaluate(() => window.__GAME_DEBUG__.setLocale('zh'));
+  await hold(6.5);
   await page.locator('#btn-close-rulebook').click();
   await hold(3.0);
 

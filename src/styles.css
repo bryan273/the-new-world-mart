@@ -1223,3 +1223,203 @@ html, body, #app {
 .btn-polite-refusal:hover {
   background: rgba(88, 68, 18, 0.96);
 }
+
+/* V4.3 Claustrophobic Stealth & Hold-Breath Vignette */
+.stealth-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: radial-gradient(ellipse at center, transparent 36%, rgba(4, 7, 11, 0.78) 100%);
+  transition: opacity 0.25s ease, background 0.25s ease;
+}
+.stealth-vignette.holding {
+  background: radial-gradient(ellipse at center, transparent 26%, rgba(6, 12, 22, 0.88) 100%);
+  animation: stealthPulse 1.1s ease-in-out infinite;
+}
+.stealth-vignette.critical {
+  background: radial-gradient(ellipse at center, transparent 22%, rgba(92, 12, 22, 0.92) 100%);
+  animation: stealthPulse 0.52s ease-in-out infinite;
+}
+@keyframes stealthPulse {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1.0; }
+}
+
+/* V4.3 Authentic Diegetic Shift Clipboard (Zero AI Raster Cards) */
+.clipboard-frame {
+  position: relative;
+  width: min(92vw, 720px);
+  max-height: 86vh;
+  background: linear-gradient(160deg, #4b3828 0%, #312318 100%);
+  border: 2px solid #22160e;
+  border-radius: 12px;
+  padding: 20px 16px 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 224, 185, 0.14);
+}
+.clipboard-metal-clip {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 144px;
+  height: 26px;
+  border-radius: 6px 6px 3px 3px;
+  background: linear-gradient(180deg, #b8c0c8 0%, #68727c 60%, #444c54 100%);
+  border: 1px solid #2b3138;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+}
+.clipboard-paper {
+  background:
+    radial-gradient(circle at 86% 18%, rgba(128, 86, 44, 0.08) 0%, transparent 18%),
+    linear-gradient(180deg, #f3ebd6 0%, #e7dcc0 100%);
+  color: #1f1b16;
+  border-radius: 4px;
+  padding: 22px 24px 18px;
+  max-height: calc(86vh - 42px);
+  overflow-y: auto;
+  box-shadow: inset 0 0 28px rgba(92, 68, 36, 0.18), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.clipboard-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 2px solid #2a241d;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+.clipboard-stamp {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: #a61c1c;
+  border: 2px solid #a61c1c;
+  padding: 2px 8px;
+  border-radius: 3px;
+  transform: rotate(-1.5deg);
+  margin-bottom: 6px;
+}
+.clipboard-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #181410;
+  letter-spacing: 0.3px;
+}
+.clipboard-subtitle {
+  font-size: 12px;
+  color: #5b5043;
+  margin-top: 2px;
+}
+.clipboard-close-btn {
+  background: #231f1a;
+  color: #f3ebd6;
+  border: 1px solid #3f362c;
+  border-radius: 4px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.clipboard-close-btn:hover {
+  background: #8f1d1d;
+}
+.clipboard-verified {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1d5b34;
+  margin-bottom: 12px;
+}
+.clipboard-alert {
+  background: rgba(166, 28, 28, 0.12);
+  border-left: 4px solid #a61c1c;
+  color: #8a1414;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+.clipboard-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.clipboard-rule-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 252, 244, 0.58);
+  border: 1px solid rgba(58, 46, 32, 0.22);
+  border-radius: 4px;
+}
+.clipboard-rule-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  background: #26211b;
+  color: #f3ebd6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+}
+.clipboard-rule-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.clipboard-rule-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #191511;
+  margin-bottom: 3px;
+}
+.clipboard-rule-num {
+  color: #a61c1c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin-right: 4px;
+}
+.clipboard-rule-caption {
+  font-size: 13px;
+  line-height: 1.42;
+  color: #3a3128;
+}
+.clipboard-margin-note {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(138, 20, 20, 0.45);
+  color: #9e1b1b;
+  font-size: 12.5px;
+  font-style: italic;
+  font-weight: 700;
+}
+
+/* Restyle HUD Pinboard as taped convenience-store paper memo */
+.hud-rule-pinboard {
+  background: linear-gradient(180deg, rgba(242, 234, 212, 0.94), rgba(228, 217, 190, 0.94)) !important;
+  color: #211c16 !important;
+  border: 1px solid rgba(72, 56, 36, 0.45) !important;
+  border-top: 4px solid #a61c1c !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42) !important;
+}
+.hud-rule-pinboard .pinboard-title {
+  color: #8f1a1a !important;
+}
+.hud-rule-pinboard .pinboard-toggle-btn {
+  background: rgba(34, 28, 22, 0.12) !important;
+  color: #241d17 !important;
+  border-color: rgba(34, 28, 22, 0.25) !important;
+}
+.hud-rule-pinboard .pinboard-row {
+  color: #2a231b !important;
+  border-bottom: 1px dashed rgba(72, 56, 36, 0.22);
+}
+.hud-rule-pinboard .pinboard-row.fake-rule {
+  background: rgba(166, 28, 28, 0.14) !important;
+  color: #8f1414 !important;
+}

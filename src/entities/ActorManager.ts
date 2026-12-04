@@ -15,7 +15,8 @@ export type ActorId =
   | 'watcher'
   | 'outside'
   | 'duplicate_clerk'
-  | 'boss_manager';
+  | 'boss_manager'
+  | 'player_clerk_proxy';
 
 export type ActorClipName = 'idle' | 'walk' | 'carry_basket' | 'place_basket' | 'lunge';
 
@@ -40,6 +41,7 @@ const ACTOR_CONFIGS: ActorConfig[] = [
   { id: 'outside', modelFile: 'entity_outside.glb', height: 2.25, fallbackColor: 0x0e1217, accentColor: 0xb8bec2 },
   { id: 'duplicate_clerk', modelFile: 'entity_clerk.glb', height: 1.75, fallbackColor: 0x2a7a85, accentColor: 0xe6edf0 },
   { id: 'boss_manager', modelFile: 'boss_manager.glb', height: 2.3, fallbackColor: 0x172b33, accentColor: 0xf4f7f8 },
+  { id: 'player_clerk_proxy', modelFile: 'entity_clerk.glb', height: 1.72, fallbackColor: 0x1f6e78, accentColor: 0xd9edf2 },
 ];
 
 const SHOPPER_BASKET_ACTORS = new Set<ActorId>([
