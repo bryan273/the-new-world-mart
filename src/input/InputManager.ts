@@ -245,16 +245,24 @@ export class InputManager {
     let moveX = this.joyX;
     let moveZ = this.joyY;
 
-    if (this.pressed.has('KeyA') || this.pressed.has('ArrowLeft')) moveX -= 1;
-    if (this.pressed.has('KeyD') || this.pressed.has('ArrowRight')) moveX += 1;
-    if (this.pressed.has('KeyW') || this.pressed.has('ArrowUp')) moveZ -= 1;
-    if (this.pressed.has('KeyS') || this.pressed.has('ArrowDown')) moveZ += 1;
+    // WASD = Movement
+    if (this.pressed.has('KeyA')) moveX -= 1;
+    if (this.pressed.has('KeyD')) moveX += 1;
+    if (this.pressed.has('KeyW')) moveZ -= 1;
+    if (this.pressed.has('KeyS')) moveZ += 1;
 
     const len = Math.hypot(moveX, moveZ);
     if (len > 1) {
       moveX /= len;
       moveZ /= len;
     }
+
+    // Arrow Keys = Smooth Camera Look (Yaw Left/Right, Pitch Up/Down)
+    const keyLookSpeed = 0.036;
+    if (this.pressed.has('ArrowLeft')) this.lookDeltaX -= keyLookSpeed;
+    if (this.pressed.has('ArrowRight')) this.lookDeltaX += keyLookSpeed;
+    if (this.pressed.has('ArrowUp')) this.lookDeltaY -= keyLookSpeed * 0.78;
+    if (this.pressed.has('ArrowDown')) this.lookDeltaY += keyLookSpeed * 0.78;
 
     // Gentle low-pass smoothing on look delta to avoid frame-spike jitters
     this.smoothLookX = this.smoothLookX * 0.24 + this.lookDeltaX * 0.76;

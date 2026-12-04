@@ -10,8 +10,8 @@ export class CCTVRenderer {
   private cam: THREE.PerspectiveCamera;
   private rt: THREE.WebGLRenderTarget;
   private pixelBuf: Uint8Array;
-  private width = 384;
-  private height = 216;
+  private width = 256;
+  private height = 144;
   private imageData: ImageData | null = null;
   private vignetteLut: Float32Array;
   private nvToneLut: Float32Array;

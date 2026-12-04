@@ -531,6 +531,7 @@ export class UIManager {
   }
 
   private lastPinboardSignature = '';
+  private lastStatsSig = '';
 
   public updateHud(
     snapshot: ShiftSnapshot,
@@ -542,16 +543,21 @@ export class UIManager {
   ): void {
     this.lastSnapshot = snapshot;
     const d = getDict();
-    this.clockEl.textContent = formatShiftClock(snapshot.shiftMinutes);
+    const clk = formatShiftClock(snapshot.shiftMinutes);
+    if (this.clockEl.textContent !== clk) this.clockEl.textContent = clk;
 
-    // 3-Strike Pips + Shift Wage
-    const pips = [0, 1, 2]
-      .map((i) => `<span class="strike-pip ${i < snapshot.strikes ? 'hit' : ''}"></span>`)
-      .join('');
-    this.statsRowEl.innerHTML = `
-      <span>${d.v2.hud.strikes}: <span class="strike-pips">${pips}</span></span>
-      <span class="hud-wage">${d.v2.hud.wage}: $${snapshot.wagesEarned.toFixed(2)}</span>
-    `;
+    // 3-Strike Pips + Shift Wage (only rebuild DOM when values change!)
+    const statsSig = `${getLocale()}|${snapshot.strikes}|${snapshot.wagesEarned.toFixed(2)}`;
+    if (statsSig !== this.lastStatsSig) {
+      this.lastStatsSig = statsSig;
+      const pips = [0, 1, 2]
+        .map((i) => `<span class="strike-pip ${i < snapshot.strikes ? 'hit' : ''}"></span>`)
+        .join('');
+      this.statsRowEl.innerHTML = `
+        <span>${d.v2.hud.strikes}: <span class="strike-pips">${pips}</span></span>
+        <span class="hud-wage">${d.v2.hud.wage}: $${snapshot.wagesEarned.toFixed(2)}</span>
+      `;
+    }
 
     // Update quickbar toggles
     const uvBtn = this.quickbarEl?.querySelector('#btn-uv-light');

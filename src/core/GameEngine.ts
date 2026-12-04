@@ -189,9 +189,9 @@ export class GameEngine {
 
     const applyGraphics = () => {
       const s = settingsStore.get();
-      const dpr = Math.min(window.devicePixelRatio || 1, s.dprScale);
+      const dpr = Math.min(window.devicePixelRatio || 1, Math.min(1.5, s.dprScale));
       this.renderer.setPixelRatio(dpr);
-      this.renderer.shadowMap.enabled = s.shadows;
+      this.renderer.shadowMap.enabled = s.shadows && s.graphicsPreset === 'high';
       this.world.setRainVisible(s.rainVfx);
     };
     applyGraphics();
@@ -1941,14 +1941,15 @@ export class GameEngine {
 
       if (this.ui.getActiveModal() === 'cctv') {
         this.cctvRefreshAccum += dt;
-        const interval = settingsStore.get().reflections ? 0.2 : 0.45;
+        const interval = settingsStore.get().reflections ? 0.35 : 0.6;
         if (this.cctvRefreshAccum >= interval) {
           this.cctvRefreshAccum = 0;
           this.renderCctvFrame(this.ui.getCctvRefs().camIndex);
         }
       } else if (!paused) {
+        // Throttle countertop CRT readPixels to 1.25s so main gameplay loop stays silky 60 FPS!
         this.deskCctvAccum += dt;
-        const deskInterval = settingsStore.get().reflections ? 0.28 : 0.55;
+        const deskInterval = settingsStore.get().reflections ? 1.25 : 2.0;
         if (this.deskCctvAccum >= deskInterval) {
           this.deskCctvAccum = 0;
           this.renderDeskCrtFrame();

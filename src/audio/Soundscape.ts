@@ -356,11 +356,11 @@ export class Soundscape {
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 3400;
+    lp.frequency.value = 2100;
 
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.14, now + 1.5);
+    gain.gain.linearRampToValueAtTime(0.11, now + 1.8);
 
     src.connect(lp);
     lp.connect(gain);
