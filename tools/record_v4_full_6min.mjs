@@ -124,9 +124,11 @@ function buildFullStereoMixWav(totalSec, cues, outPath) {
   fs.writeFileSync(outPath, buf);
 }
 
+let browser = null;
+
 async function run() {
   await waitForServer('http://127.0.0.1:4173');
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--use-gl=angle', '--use-angle=d3d11', '--ignore-gpu-blocklist'],
@@ -135,12 +137,18 @@ async function run() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const fps = 12; // 12 fps -> 3600+ frames = 5.0+ minutes smooth, fast capture!
   let frameIdx = 0;
+  let protectSanity = false;
   const cues = [];
   const curSec = () => frameIdx / fps;
 
-  async function hold(seconds, tickMs = 40) {
+  async function hold(seconds, tickMs = 25) {
     const count = Math.max(1, Math.round(seconds * fps));
     for (let i = 0; i < count; i++) {
+      if (protectSanity && i % 10 === 0) {
+        await page.evaluate(() => {
+          window.__GAME_DEBUG__?.setVars?.({ sanity: 96, strikes: 0 });
+        }).catch(() => {});
+      }
       const fName = path.join(FRAME_DIR, `frame_${String(frameIdx++).padStart(5, '0')}.jpg`);
       await page.screenshot({ path: fName, type: 'jpeg', quality: 84 });
       if (tickMs > 0) await page.waitForTimeout(tickMs);
@@ -188,6 +196,7 @@ async function run() {
 
   // [0:42 - 1:35] 3. Guided 5-Step Pre-Midnight Tutorial
   console.log('[5-Min Gameplay] 3/12 Guided 5-Step Pre-Midnight Tutorial...');
+  protectSanity = true;
   cues.push({ t: curSec(), key: 'voBrief', gain: 0.92 });
   await hold(5.0);
 
@@ -365,6 +374,7 @@ async function run() {
 
   // [5:00 - 5:22] 11. Boss Lockdown Finale + Ending E10 Perfect Inspector + 10/10 Endings Gallery!
   console.log('[5-Min Gameplay] 11/12 Boss Lockdown Finale & 10/10 Endings Gallery...');
+  protectSanity = false;
   cues.push({ t: curSec(), key: 'boss1', gain: 0.88 });
   await page.evaluate(() => {
     window.__GAME_DEBUG__.jumpToChapter('boss_lockdown');
@@ -417,9 +427,13 @@ run()
     console.error(err);
     process.exitCode = 1;
   })
-  .finally(() => {
+  .finally(async () => {
+    try {
+      if (browser) await browser.close();
+    } catch {}
     try {
       server.kill();
     } catch {}
     fs.rmSync(FRAME_DIR, { recursive: true, force: true });
+    process.exit(process.exitCode ?? 0);
   });
