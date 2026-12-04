@@ -29,19 +29,19 @@ interface ActorConfig {
 }
 
 const ACTOR_CONFIGS: ActorConfig[] = [
-  { id: 'wattan', modelFile: 'customer_wattan.glb', height: 1.68, fallbackColor: 0xb7a78b, accentColor: 0x7c5a44 },
-  { id: 'student', modelFile: 'customer_student.glb', height: 1.72, fallbackColor: 0x24344c, accentColor: 0x1a2230 },
-  { id: 'polite', modelFile: 'customer_polite.glb', height: 1.67, fallbackColor: 0xe6dfd3, accentColor: 0x262930 },
-  { id: 'delivery', modelFile: 'customer_delivery.glb', height: 1.78, fallbackColor: 0xd97324, accentColor: 0xe6d63b },
-  { id: 'mother', modelFile: 'customer_mother.glb', height: 1.65, fallbackColor: 0x5c6b78, accentColor: 0x3b444d },
-  { id: 'child', modelFile: 'customer_child.glb', height: 1.05, fallbackColor: 0xe6c835, accentColor: 0xb59b22 },
-  { id: 'red_guest', modelFile: 'entity_red_guest.glb', height: 1.74, fallbackColor: 0x9e1820, accentColor: 0x141418 },
+  { id: 'wattan', modelFile: 'char_wattan.glb', height: 1.74, fallbackColor: 0xb7a78b, accentColor: 0x7c5a44 },
+  { id: 'student', modelFile: 'char_nv_student.glb', height: 1.72, fallbackColor: 0x24344c, accentColor: 0x1a2230 },
+  { id: 'polite', modelFile: 'char_polite_leaf.glb', height: 1.73, fallbackColor: 0xe6dfd3, accentColor: 0x262930 },
+  { id: 'delivery', modelFile: 'char_delivery.glb', height: 1.78, fallbackColor: 0xd97324, accentColor: 0xe6d63b },
+  { id: 'mother', modelFile: 'char_mother.glb', height: 1.68, fallbackColor: 0x5c6b78, accentColor: 0x3b444d },
+  { id: 'child', modelFile: 'char_child.glb', height: 1.08, fallbackColor: 0xe6c835, accentColor: 0xb59b22 },
+  { id: 'red_guest', modelFile: 'char_red_guest.glb', height: 1.84, fallbackColor: 0x9e1820, accentColor: 0x141418 },
   { id: 'unfolder', modelFile: 'entity_unfolder.glb', height: 2.35, fallbackColor: 0x15181c, accentColor: 0x454d54 },
   { id: 'watcher', modelFile: 'entity_watcher.glb', height: 1.85, fallbackColor: 0x101317, accentColor: 0x9aa4a8 },
   { id: 'outside', modelFile: 'entity_outside.glb', height: 2.25, fallbackColor: 0x0e1217, accentColor: 0xb8bec2 },
-  { id: 'duplicate_clerk', modelFile: 'entity_clerk.glb', height: 1.75, fallbackColor: 0x2a7a85, accentColor: 0xe6edf0 },
+  { id: 'duplicate_clerk', modelFile: 'char_clerk_linmo.glb', height: 1.75, fallbackColor: 0x2a7a85, accentColor: 0xe6edf0 },
   { id: 'boss_manager', modelFile: 'boss_manager.glb', height: 2.3, fallbackColor: 0x172b33, accentColor: 0xf4f7f8 },
-  { id: 'player_clerk_proxy', modelFile: 'entity_clerk.glb', height: 1.72, fallbackColor: 0x1f6e78, accentColor: 0xd9edf2 },
+  { id: 'player_clerk_proxy', modelFile: 'char_clerk_linmo.glb', height: 1.75, fallbackColor: 0x1f6e78, accentColor: 0xd9edf2 },
 ];
 
 const SHOPPER_BASKET_ACTORS = new Set<ActorId>([
@@ -337,7 +337,14 @@ export class ActorManager {
 
           for (const clip of gltf.animations) {
             const raw = clip.name.toLowerCase();
-            const matched = CLIP_NAMES.find((cn) => raw === cn || raw.endsWith(cn) || raw.includes(cn));
+            let matched: ActorClipName | undefined = CLIP_NAMES.find(
+              (cn) => raw === cn || raw.endsWith(cn) || raw.includes(cn)
+            );
+            // Astra V5 clip name aliases (carry_walk -> carry_basket, reach_counter -> place_basket)
+            if (!matched) {
+              if (raw === 'carry_walk' || raw.includes('carry_walk')) matched = 'carry_basket';
+              else if (raw === 'reach_counter' || raw.includes('reach_counter')) matched = 'place_basket';
+            }
             if (!matched) continue;
             const action = mixer.clipAction(clip);
             if (matched === 'place_basket') {
