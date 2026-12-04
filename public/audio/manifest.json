@@ -1,0 +1,23 @@
+{
+  "rain_loop": "amb_rain_storm_glass_loop.ogg",
+  "store_hum_loop": "amb_store_fluorescent_fridge_loop.ogg",
+  "thunder_distant": "sfx_thunder_lightning_crack.ogg",
+  "door_chime": "sfx_door_chime_enter.ogg",
+  "scanner_beep": "sfx_barcode_beep_crisp.ogg",
+  "bag_rustle": "sfx_plastic_bag_rustle.ogg",
+  "register_drawer": "sfx_cash_drawer_open.ogg",
+  "reject_bell": "sfx_reject_bell_clang.ogg",
+  "shutter_slam": "sfx_shutter_slam_metal.ogg",
+  "radio_static": "sfx_radio_cursed_static.ogg",
+  "footstep_tile": "sfx_wet_footsteps_slow.ogg",
+  "footstep_heavy": "sfx_wet_footsteps_slow.ogg",
+  "scare_sting": "sfx_anomaly_jumpscare_sting.ogg",
+  "blackout_drone": "sfx_03am_blackout_drone.ogg",
+  "vo_vale_intro": "vo_vale_phone_intro.ogg",
+  "vo_vale_warning": "vo_vale_phone_warning.ogg",
+  "vo_anomaly_1": "vo_anomaly_whisper_1.ogg",
+  "vo_anomaly_2": "vo_anomaly_whisper_2.ogg",
+  "vo_boss_1": "vo_boss_double_layer_1.ogg",
+  "vo_boss_2": "vo_boss_double_layer_2.ogg",
+  "vo_warehouse_breath": "vo_warehouse_breathing.ogg"
+}

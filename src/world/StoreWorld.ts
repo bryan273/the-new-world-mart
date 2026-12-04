@@ -1,0 +1,3390 @@
+import * as THREE from 'three';
+import type { CCTVRenderer, CctvRenderHooks } from './CCTVRenderer';
+import { preloadAllProps, PropId, spawnProp } from './PropCatalog';
+import {
+  createAisleSignTexture,
+  createAntiFatigueMatTexture,
+  createCeilingTexture,
+  createDynamicScreenSurface,
+  createFloorRoughnessTexture,
+  createFloorTileTexture,
+  createFootprintTexture,
+  createNeonSignTexture,
+  createStaffPhotoTexture,
+  createStickyNoteTexture,
+  createWallClockSurface,
+  createWallTexture,
+} from './TextureFactory';
+
+export interface AABB {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  id?: string;
+  active?: boolean;
+}
+
+export interface PickableItem {
+  id: string;
+  nameKey: string;
+  barcode: string | null;
+  price: number;
+  mesh: THREE.Object3D;
+  homePos: THREE.Vector3;
+  scanned: boolean;
+  held: boolean;
+}
+
+export type InteractableKind =
+  | 'item'
+  | 'scanner'
+  | 'register'
+  | 'receipt_printer'
+  | 'service_bell'
+  | 'reject_bell'
+  | 'bag_stand'
+  | 'cash_tray'
+  | 'counter_cctv'
+  | 'counter_shutter'
+  | 'hide_alcove'
+  | 'vintage_radio'
+  | 'restock_crate'
+  | 'shelf_slot'
+  | 'flying_goods'
+  | 'store_phone'
+  | 'rulebook_prop'
+  | 'employee_badge'
+  | 'manager_terminal'
+  | 'time_clock'
+  | 'front_door'
+  | 'microwave'
+  | 'fridge_door'
+  | 'aisle_gate'
+  | 'staff_door'
+  | 'stock_light_switch'
+  | 'delivery_manifest'
+  | 'unlisted_package'
+  | 'quarantine_cage'
+  | 'mop_bucket'
+  | 'staff_sink'
+  | 'staff_photo'
+  | 'wet_footprints'
+  | 'cctv_desk'
+  | 'fuse_breaker'
+  | 'entrance_sensor'
+  | 'npc';
+
+export interface StoreInteractable {
+  id: string;
+  object: THREE.Object3D;
+  range: number;
+  kind: InteractableKind;
+}
+
+export interface CctvCameraDef {
+  id: string;
+  pos: THREE.Vector3;
+  lookAt: THREE.Vector3;
+}
+
+// ============================================================================
+// V3 PROCEDURAL CANVAS TEXTURES (STRICTLY ZERO EM DASHES)
+// ============================================================================
+function makeLocalCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  return [c, ctx];
+}
+
+function makeCanvasTex(
+  c: HTMLCanvasElement,
+  repeatX = 1,
+  repeatY = 1,
+  srgb = true
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createV3RainGlassTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(512, 512);
+  ctx.clearRect(0, 0, 512, 512);
+
+  // Cool midnight blue-cyan window tint
+  ctx.fillStyle = 'rgba(110, 178, 204, 0.14)';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle exterior cyan & crimson neon wash along top/bottom glass edges
+  const topGlow = ctx.createLinearGradient(0, 0, 0, 130);
+  topGlow.addColorStop(0, 'rgba(98, 226, 245, 0.22)');
+  topGlow.addColorStop(0.55, 'rgba(255, 108, 120, 0.06)');
+  topGlow.addColorStop(1, 'rgba(98, 226, 245, 0)');
+  ctx.fillStyle = topGlow;
+  ctx.fillRect(0, 0, 512, 130);
+
+  // Misty bottom-edge interior condensation gradient
+  const mist = ctx.createLinearGradient(0, 340, 0, 512);
+  mist.addColorStop(0, 'rgba(175, 222, 236, 0)');
+  mist.addColorStop(0.55, 'rgba(182, 228, 240, 0.20)');
+  mist.addColorStop(1, 'rgba(198, 236, 246, 0.42)');
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, 340, 512, 172);
+
+  // Deterministic pseudo-random helper for crisp repeatable rivulets
+  let s = 49127;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return (s & 0xffff) / 65535;
+  };
+
+  // Vertical meandering rainwater rivulets
+  for (let i = 0; i < 42; i++) {
+    let rx = rnd() * 512;
+    const startY = rnd() * 260;
+    const len = 110 + rnd() * 230;
+    const grad = ctx.createLinearGradient(rx, startY, rx, startY + len);
+    grad.addColorStop(0, 'rgba(210, 248, 255, 0)');
+    grad.addColorStop(0.35, 'rgba(205, 245, 255, 0.30)');
+    grad.addColorStop(0.88, 'rgba(225, 252, 255, 0.52)');
+    grad.addColorStop(1, 'rgba(235, 255, 255, 0.12)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 1.2 + rnd() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(rx, startY);
+    const steps = 8;
+    for (let k = 1; k <= steps; k++) {
+      rx += (rnd() - 0.48) * 5.5;
+      ctx.lineTo(rx, startY + (len * k) / steps);
+    }
+    ctx.stroke();
+
+    // Terminal water bead at bottom of rivulet
+    ctx.fillStyle = 'rgba(232, 252, 255, 0.62)';
+    ctx.beginPath();
+    ctx.ellipse(rx, startY + len, 1.8, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Tiny scattered water droplets & micro-beads across the pane
+  for (let i = 0; i < 380; i++) {
+    const dx = rnd() * 512;
+    const dy = rnd() * 512;
+    const r = 0.8 + rnd() * 2.2;
+    ctx.fillStyle = 'rgba(18, 38, 48, 0.24)';
+    ctx.beginPath();
+    ctx.arc(dx, dy + 0.8, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = rnd() > 0.18 ? 'rgba(224, 250, 255, 0.52)' : 'rgba(255, 168, 178, 0.36)';
+    ctx.beginPath();
+    ctx.arc(dx - 0.3, dy - 0.4, r * 0.82, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return makeCanvasTex(c, 2, 1, true);
+}
+
+function createHazardBeltTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 64);
+  ctx.fillStyle = '#d9ae26';
+  ctx.fillRect(0, 0, 256, 64);
+
+  ctx.fillStyle = '#14181c';
+  for (let x = -64; x < 320; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 18, 0);
+    ctx.lineTo(x - 10, 64);
+    ctx.lineTo(x - 28, 64);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Woven nylon edge stitching
+  ctx.fillStyle = 'rgba(10, 12, 14, 0.65)';
+  ctx.fillRect(0, 0, 256, 6);
+  ctx.fillRect(0, 58, 256, 6);
+  return makeCanvasTex(c, 5, 1, true);
+}
+
+function createShelfPriceRailTexture(accent = '#1fb6c9', promoBg = '#f2cf46'): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(512, 64);
+  ctx.fillStyle = '#e9ebe4';
+  ctx.fillRect(0, 0, 512, 64);
+
+  // Top cyan brand trim rail
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 512, 15);
+  ctx.fillStyle = '#18242b';
+  ctx.fillRect(0, 58, 512, 6);
+
+  // Individual shelf price tags along the strip
+  for (let i = 0; i < 8; i++) {
+    const x = 10 + i * 62;
+    const isPromo = i % 3 === 1;
+    ctx.fillStyle = isPromo ? promoBg : '#ffffff';
+    ctx.fillRect(x, 18, 50, 36);
+    ctx.strokeStyle = '#9aa6ab';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, 18, 50, 36);
+
+    if (isPromo) {
+      ctx.fillStyle = '#c92626';
+      ctx.fillRect(x, 18, 50, 11);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SALE', x + 25, 26);
+    }
+
+    ctx.fillStyle = '#141c20';
+    ctx.font = 'bold 14px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('$5.00', x + 25, 44);
+
+    // Tiny barcode ticks
+    ctx.fillStyle = '#263036';
+    for (let bx = x + 6; bx < x + 44; bx += 4) {
+      ctx.fillRect(bx, 47, 1.5, 5);
+    }
+  }
+
+  return makeCanvasTex(c, 3, 1, true);
+}
+
+function createManagerLedgerScreenTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(512, 288);
+  ctx.fillStyle = '#071016';
+  ctx.fillRect(0, 0, 512, 288);
+
+  // Top amber/slate OS title bar
+  ctx.fillStyle = '#132632';
+  ctx.fillRect(8, 8, 496, 42);
+  ctx.strokeStyle = '#38687a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 8, 496, 272);
+
+  ctx.fillStyle = '#ffbe55';
+  ctx.font = 'bold 21px ui-monospace, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('NWM-OS v2.4 // SIGNED LEDGER', 22, 35);
+
+  // Crisp cyan/amber ledger table rows
+  ctx.fillStyle = '#6fe3f2';
+  ctx.font = 'bold 15px ui-monospace, monospace';
+  ctx.fillText('SHIFT WINDOW : 00:00 - 06:00 WIB', 22, 82);
+  ctx.fillText('INVENTORY    : SYNCED [3 AISLES]', 22, 112);
+  ctx.fillText('CASH AUDIT   : WATERMARK CHECK ON', 22, 142);
+  ctx.fillText('STAFF AUTH   : VERIFIED LEDGER', 22, 172);
+
+  ctx.strokeStyle = 'rgba(111, 227, 242, 0.25)';
+  ctx.beginPath();
+  ctx.moveTo(22, 196);
+  ctx.lineTo(490, 196);
+  ctx.stroke();
+
+  ctx.fillStyle = '#eccb77';
+  ctx.font = 'bold 16px ui-monospace, monospace';
+  ctx.fillText('> PRESS [E] TO OPEN MANAGER TERMINAL', 22, 228);
+
+  ctx.fillStyle = '#88b4c2';
+  ctx.font = '13px ui-monospace, monospace';
+  ctx.fillText('NODE: MGR-WEST-01   LINK: ENCRYPTED', 22, 258);
+
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createHeaderBannerTexture(text: string, sub: string, bg: string, fg: string): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(512, 96);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(6, 6, 500, 84);
+  ctx.fillStyle = fg;
+  ctx.font = '900 30px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, 256, 44, 480);
+  ctx.fillStyle = '#e8f4f8';
+  ctx.font = '700 18px ui-monospace, monospace';
+  ctx.fillText(sub, 256, 74, 480);
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createExitSignTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 96);
+  ctx.fillStyle = '#b8141c';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.fillStyle = '#f7f9fa';
+  ctx.fillRect(10, 10, 236, 76);
+  ctx.fillStyle = '#c8161e';
+  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('EXIT', 128, 67);
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createEntranceMatTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 256);
+  ctx.fillStyle = '#181d22';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#2a323a';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, 244, 244);
+
+  // Ribbed carpet-rubber scraper channels
+  for (let y = 18; y < 238; y += 8) {
+    ctx.fillStyle = y % 16 === 0 ? '#12161a' : '#212830';
+    ctx.fillRect(16, y, 224, 4);
+  }
+
+  // Damp dark wet center patch from rainy shoes
+  const damp = ctx.createRadialGradient(128, 138, 12, 128, 138, 98);
+  damp.addColorStop(0, 'rgba(6, 12, 18, 0.65)');
+  damp.addColorStop(1, 'rgba(6, 12, 18, 0)');
+  ctx.fillStyle = damp;
+  ctx.fillRect(0, 0, 256, 256);
+
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createWetPuddleTexture(tintRgb = '120, 218, 240'): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 120);
+  g.addColorStop(0, `rgba(${tintRgb}, 0.55)`);
+  g.addColorStop(0.55, `rgba(${tintRgb}, 0.24)`);
+  g.addColorStop(1, `rgba(${tintRgb}, 0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(128, 128, 120, 0, Math.PI * 2);
+  ctx.fill();
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createConvexMirrorTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 256);
+  const g = ctx.createRadialGradient(104, 92, 10, 128, 128, 126);
+  g.addColorStop(0, '#c8f6ff');
+  g.addColorStop(0.22, '#4d7c8a');
+  g.addColorStop(0.62, '#1a2c36');
+  g.addColorStop(0.92, '#0c151b');
+  g.addColorStop(1, '#222b30');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Curved fisheye fluorescent light streak reflections
+  ctx.strokeStyle = 'rgba(205, 248, 255, 0.55)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(128, 146, 74, Math.PI * 1.18, Math.PI * 1.82);
+  ctx.stroke();
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createWetSidewalkTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 256);
+  ctx.fillStyle = '#242f38';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 360; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 137) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 18, 24, 0.22)' : 'rgba(130, 175, 195, 0.08)';
+    ctx.fillRect(x, y, 6, 4);
+  }
+
+  ctx.strokeStyle = '#151d24';
+  ctx.lineWidth = 3;
+  for (let p = 0; p <= 256; p += 64) {
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(256, p);
+    ctx.stroke();
+  }
+  return makeCanvasTex(c, 12, 2, true);
+}
+
+function createWetAsphaltRoadTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(1024, 512);
+  ctx.fillStyle = '#0e151c';
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Damp asphalt aggregate grain & tire-track sheen bands
+  const track1 = ctx.createLinearGradient(0, 90, 0, 210);
+  track1.addColorStop(0, 'rgba(0,0,0,0)');
+  track1.addColorStop(0.5, 'rgba(5, 9, 14, 0.45)');
+  track1.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = track1;
+  ctx.fillRect(0, 90, 1024, 120);
+  ctx.fillRect(0, 290, 1024, 120);
+
+  let s = 1337;
+  for (let i = 0; i < 1800; i++) {
+    s = (s * 1103515245 + 12345) >>> 0;
+    const x = (s >>> 6) % 1024;
+    const y = (s >>> 16) % 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(145, 190, 210, 0.06)' : 'rgba(4, 7, 10, 0.25)';
+    ctx.fillRect(x, y, 3, 2);
+  }
+
+  // Painted white road shoulder lines
+  ctx.fillStyle = 'rgba(214, 226, 232, 0.72)';
+  ctx.fillRect(0, 22, 1024, 8);
+  ctx.fillRect(0, 482, 1024, 8);
+
+  // Center dashed lane divider line
+  ctx.fillStyle = 'rgba(232, 202, 98, 0.78)';
+  for (let x = 18; x < 1024; x += 76) {
+    if (x > 520 && x < 650) continue; // Gap at crosswalk
+    ctx.fillRect(x, 251, 44, 10);
+  }
+
+  // Crisp pedestrian zebra crosswalk stripes (slightly right of center so entrance view frames it!)
+  ctx.fillStyle = 'rgba(222, 234, 240, 0.76)';
+  for (let y = 48; y <= 444; y += 38) {
+    ctx.fillRect(542, y, 92, 22);
+  }
+
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createBuildingFacadeTexture(seedOffset: number): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(256, 512);
+  ctx.fillStyle = '#0a1219';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Horizontal concrete floor ledges
+  ctx.fillStyle = '#111d27';
+  for (let y = 40; y < 430; y += 56) {
+    ctx.fillRect(0, y, 256, 6);
+  }
+
+  // Apartment windows (mostly dark, a few warm amber or cool TV-blue)
+  let s = 9187 + seedOffset * 7919;
+  for (let row = 0; row < 6; row++) {
+    for (let col = 0; col < 4; col++) {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      const roll = (s & 0xff) / 255;
+      const wx = 20 + col * 58;
+      const wy = 56 + row * 56;
+      if (roll > 0.84) {
+        ctx.fillStyle = roll > 0.93 ? '#68b8d8' : '#d9a45b';
+      } else {
+        ctx.fillStyle = '#060b10';
+      }
+      ctx.fillRect(wx, wy, 36, 34);
+      ctx.strokeStyle = '#172531';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(wx, wy, 36, 34);
+    }
+  }
+
+  // Ground-floor closed corrugated shopfront shutter
+  ctx.fillStyle = '#13202a';
+  ctx.fillRect(16, 412, 224, 96);
+  ctx.fillStyle = '#0c151c';
+  for (let sy = 418; sy < 504; sy += 8) {
+    ctx.fillRect(20, sy, 216, 3);
+  }
+
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+function createProductBoxAtlasTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeLocalCanvas(128, 128);
+  ctx.fillStyle = '#f2efe8';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#1e2830';
+  ctx.fillRect(0, 0, 128, 34);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(14, 46, 100, 52);
+  ctx.fillStyle = '#222b32';
+  for (let x = 24; x < 104; x += 8) {
+    ctx.fillRect(x, 60, 4, 28);
+  }
+  return makeCanvasTex(c, 1, 1, true);
+}
+
+export class StoreWorld {
+  public readonly scene: THREE.Scene;
+  public readonly colliders: AABB[] = [];
+  public readonly interactables: StoreInteractable[] = [];
+  public readonly items = new Map<string, PickableItem>();
+  public readonly cctvCameras: CctvCameraDef[] = [];
+
+  // Dynamic visual references (100% preserved + V3 additions)
+  public ceilingLights: THREE.PointLight[] = [];
+  public ceilingPanels: THREE.MeshStandardMaterial[] = [];
+  public stockLight!: THREE.PointLight;
+  public emergencyLights: THREE.PointLight[] = [];
+  public slidingDoorL!: THREE.Mesh;
+  public slidingDoorR!: THREE.Mesh;
+  public doorLockLed!: THREE.MeshStandardMaterial;
+  public registerLed!: THREE.MeshStandardMaterial;
+  public microwaveLed!: THREE.MeshStandardMaterial;
+  public fridgeDoorPivot!: THREE.Group;
+  public fridgeFingers!: THREE.Group;
+  public receiptHand!: THREE.Group;
+  public reflectionGhost!: THREE.Group;
+  public aisleGateMesh!: THREE.Mesh;
+  public aisleGateCollider!: AABB;
+  public staffDoorMesh!: THREE.Mesh;
+  public staffDoorCollider!: AABB;
+  public footprintsGroup!: THREE.Group;
+  public unlistedBoxMesh!: THREE.Object3D;
+  public rainLines!: THREE.LineSegments;
+  public rainParticles!: THREE.LineSegments;
+  public neonSignMat!: THREE.MeshStandardMaterial;
+  public lightningSilhouette!: THREE.Group;
+
+  // V2 Kopdes physical props & visual states
+  public counterBasketGroup!: THREE.Group;
+  public plasticBagGroup!: THREE.Group;
+  public cashTrayGroup!: THREE.Group;
+  public cashNotesMesh!: THREE.Group;
+  public leafMoneyMesh!: THREE.Group;
+  public shutterMesh!: THREE.Mesh;
+  public flyingGoodsGroup!: THREE.Group;
+  public radioDialLight!: THREE.PointLight;
+  public shelfStockVisuals: Record<string, THREE.Object3D[]> = {
+    aisle1: [],
+    aisle2: [],
+    aisle3: [],
+  };
+
+  // V3 Live 3D Countertop CRT Monitor surface
+  public readonly counterCctvCanvas: HTMLCanvasElement;
+  private counterCctvTexture: THREE.CanvasTexture;
+  private counterCctvMaterial: THREE.MeshStandardMaterial;
+
+  private aisleBeltBuckle!: THREE.Mesh;
+  private stormTreeCanopies: THREE.Group[] = [];
+  private neonRoadReflections: THREE.MeshBasicMaterial[] = [];
+  private rainUserVisible = true;
+  private rainCctvHidden = false;
+
+  private hemiLight!: THREE.HemisphereLight;
+  private counterSpotLight!: THREE.PointLight;
+  private ceilingBaseMultipliers: number[] = [];
+  private anomalyPresent = false;
+  private lightningLight!: THREE.PointLight;
+  private lightningSkyMat!: THREE.MeshBasicMaterial;
+  private lightningMistMat!: THREE.MeshBasicMaterial;
+  private lightningTimer = -1;
+  private nextAutoLightningSec = 22.0;
+  private wallClockSurface!: ReturnType<typeof createWallClockSurface>;
+  private registerScreenSurface!: ReturnType<typeof createDynamicScreenSurface>;
+  private microwaveScreenSurface!: ReturnType<typeof createDynamicScreenSurface>;
+  private lastClockText = '';
+  private lastRegisterText = '';
+  private lastMicrowaveText = '';
+
+  private doorOpenAmount = 0;
+  private targetDoorOpen = 0;
+  private shutterClosedAmount = 0;
+  private targetShutterClosed = 0;
+  private fridgeOpenAmount = 0;
+  private fridgeTremble = 0;
+  private receiptHandAnim = 0;
+  private lockdownMode = false;
+  private emergencyPulse = false;
+  private microwaveActive = false;
+  private flyingAnomalyActive = false;
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+    this.scene.background = new THREE.Color(0x050b11);
+    this.scene.fog = new THREE.FogExp2(0x050b11, 0.031);
+
+    // Initialize live 384x216 3D Countertop CRT canvas & emissive phosphor material
+    this.counterCctvCanvas = document.createElement('canvas');
+    this.counterCctvCanvas.width = 384;
+    this.counterCctvCanvas.height = 216;
+    this.paintInitialCounterCctvScreen();
+
+    this.counterCctvTexture = new THREE.CanvasTexture(this.counterCctvCanvas);
+    this.counterCctvTexture.colorSpace = THREE.SRGBColorSpace;
+    this.counterCctvTexture.minFilter = THREE.LinearFilter;
+    this.counterCctvTexture.magFilter = THREE.LinearFilter;
+    this.counterCctvTexture.anisotropy = 4;
+
+    this.counterCctvMaterial = new THREE.MeshStandardMaterial({
+      map: this.counterCctvTexture,
+      emissiveMap: this.counterCctvTexture,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.92,
+      roughness: 0.16,
+      metalness: 0.08,
+    });
+
+    preloadAllProps();
+
+    this.buildShell();
+    this.buildLighting();
+    this.buildFrontEntrance();
+    this.buildCheckoutCounter();
+    this.buildBackCounterAndWallDetails();
+    this.buildCeilingHvacAndMirrors();
+    this.buildCentralAisles();
+    this.buildColdMicrowaveZone();
+    this.buildStockRoom();
+    this.buildSecurityNook();
+    this.buildMidnightStreetDiorama();
+    this.buildRainVfx();
+    this.setupCctvCameras();
+  }
+
+  private paintInitialCounterCctvScreen(): void {
+    const ctx = this.counterCctvCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#071714';
+    ctx.fillRect(0, 0, 384, 216);
+
+    for (let y = 0; y < 216; y += 2) {
+      ctx.fillStyle = 'rgba(110, 255, 165, 0.06)';
+      ctx.fillRect(0, y, 384, 1);
+    }
+
+    ctx.strokeStyle = 'rgba(114, 224, 235, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(8, 8, 368, 200);
+
+    ctx.fillStyle = '#72e0eb';
+    ctx.font = 'bold 14px ui-monospace, monospace';
+    ctx.fillText('REC ● CAM02 [COUNTER QUEUE]', 18, 30);
+
+    ctx.fillStyle = '#6bff95';
+    ctx.font = 'bold 20px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CCTV FEED STANDBY', 192, 108);
+
+    ctx.fillStyle = '#a8e6cf';
+    ctx.font = '12px ui-monospace, monospace';
+    ctx.fillText('PRESS [E] OR [C] FOR NIGHT VISION', 192, 136);
+    ctx.textAlign = 'left';
+  }
+
+  private createCurvedCrtScreenMesh(width: number, height: number): THREE.Mesh {
+    const geo = new THREE.PlaneGeometry(width, height, 10, 8);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const hw = width * 0.5;
+    const hh = height * 0.5;
+    for (let i = 0; i < pos.count; i++) {
+      const nx = pos.getX(i) / hw;
+      const ny = pos.getY(i) / hh;
+      const bulge = Math.max(0, 1 - (nx * nx * 0.55 + ny * ny * 0.55)) * 0.0055;
+      pos.setZ(i, bulge);
+    }
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, this.counterCctvMaterial);
+  }
+
+  public getCounterCctvCanvas(): HTMLCanvasElement {
+    return this.counterCctvCanvas;
+  }
+
+  public markCounterCctvDirty(): void {
+    this.counterCctvTexture.needsUpdate = true;
+  }
+
+  public updateCounterCctvLive(
+    renderer: THREE.WebGLRenderer,
+    cctvRenderer: CCTVRenderer,
+    camIndex = 1,
+    nightVision = false,
+    overlayText = '',
+    delayedGlitch = false,
+    hooks?: CctvRenderHooks,
+    statusTag?: string
+  ): void {
+    const camDef = this.cctvCameras[camIndex] || this.cctvCameras[0];
+    if (!camDef) return;
+    cctvRenderer.renderToCanvas(
+      renderer,
+      this.scene,
+      camDef,
+      camIndex,
+      this.counterCctvCanvas,
+      overlayText,
+      delayedGlitch,
+      hooks,
+      statusTag,
+      nightVision
+    );
+    this.markCounterCctvDirty();
+  }
+
+  public setRainCctvHidden(hidden: boolean): void {
+    this.rainCctvHidden = hidden;
+    if (this.rainLines) {
+      this.rainLines.visible = this.rainUserVisible && !this.rainCctvHidden;
+    }
+  }
+
+  private addCollider(minX: number, maxX: number, minZ: number, maxZ: number, id?: string): AABB {
+    const box: AABB = { minX, maxX, minZ, maxZ, id, active: true };
+    this.colliders.push(box);
+    return box;
+  }
+
+  public registerInteractable(entry: StoreInteractable): void {
+    entry.object.userData.interactableId = entry.id;
+    entry.object.traverse((child) => {
+      child.userData.interactableId = entry.id;
+    });
+    this.interactables.push(entry);
+  }
+
+  private buildShell(): void {
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: createFloorTileTexture(),
+      roughnessMap: createFloorRoughnessTexture(),
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 22), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 22),
+      new THREE.MeshStandardMaterial({ map: createCeilingTexture(), roughness: 0.85, metalness: 0.02 })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = 3.6;
+    this.scene.add(ceiling);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: createWallTexture(),
+      roughness: 0.78,
+      metalness: 0.04,
+    });
+
+    const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.6, 22), wallMat);
+    westWall.position.set(-9, 1.8, 0);
+    this.scene.add(westWall);
+    this.addCollider(-9.3, -8.85, -11, 11, 'wall_west');
+
+    const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.6, 22), wallMat);
+    eastWall.position.set(9, 1.8, 0);
+    this.scene.add(eastWall);
+    this.addCollider(8.85, 9.3, -11, 11, 'wall_east');
+
+    const northWall = new THREE.Mesh(new THREE.BoxGeometry(18, 3.6, 0.3), wallMat);
+    northWall.position.set(0, 1.8, -11);
+    this.scene.add(northWall);
+    this.addCollider(-9, 9, -11.3, -10.85, 'wall_north');
+
+    // Exterior storefront fascia & side brick return walls so outside views feel grounded
+    const fasciaMat = new THREE.MeshStandardMaterial({ color: 0x16222b, roughness: 0.62, metalness: 0.18 });
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(18.6, 1.45, 0.42), fasciaMat);
+    fascia.position.set(0, 3.92, 10.72);
+    this.scene.add(fascia);
+
+    // Classic minimarket cyan/teal & crimson illuminated awning stripe across storefront
+    const stripeCyan = new THREE.Mesh(
+      new THREE.BoxGeometry(18.65, 0.14, 0.46),
+      new THREE.MeshStandardMaterial({ color: 0x4ee2f2, emissive: 0x2ab8cc, emissiveIntensity: 0.9 })
+    );
+    stripeCyan.position.set(0, 3.28, 10.74);
+    this.scene.add(stripeCyan);
+
+    const stripeRed = new THREE.Mesh(
+      new THREE.BoxGeometry(18.65, 0.09, 0.46),
+      new THREE.MeshStandardMaterial({ color: 0xe64848, emissive: 0xa82222, emissiveIntensity: 0.75 })
+    );
+    stripeRed.position.set(0, 3.42, 10.74);
+    this.scene.add(stripeRed);
+
+    const part1 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.6, 0.25), wallMat);
+    part1.position.set(-6.2, 1.8, -4.8);
+    this.scene.add(part1);
+    this.addCollider(-9, -3.4, -4.95, -4.65);
+
+    const part2 = new THREE.Mesh(new THREE.BoxGeometry(4.0, 3.6, 0.25), wallMat);
+    part2.position.set(0.4, 1.8, -4.8);
+    this.scene.add(part2);
+    this.addCollider(-1.6, 2.4, -4.95, -4.65);
+
+    const part3 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.6, 0.25), wallMat);
+    part3.position.set(6.6, 1.8, -4.8);
+    this.scene.add(part3);
+    this.addCollider(4.2, 9.0, -4.95, -4.65);
+
+    const divider = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.6, 6.2), wallMat);
+    divider.position.set(0.4, 1.8, -7.9);
+    this.scene.add(divider);
+    this.addCollider(0.25, 0.55, -11, -4.8);
+  }
+
+  private buildLighting(): void {
+    this.hemiLight = new THREE.HemisphereLight(0xbbe8f2, 0x141e24, 0.28);
+    this.scene.add(this.hemiLight);
+
+    // Dedicated crisp overhead spotlight above Checkout Counter for high-contrast Chilla's Art clarity
+    this.counterSpotLight = new THREE.PointLight(0xe4fbff, 11, 10, 1.45);
+    this.counterSpotLight.position.set(-4.4, 3.25, 5.8);
+    this.scene.add(this.counterSpotLight);
+
+    const positions: [number, number][] = [
+      [-4.8, 6.2],
+      [0.0, 6.2],
+      [5.2, 6.2],
+      [-4.0, 0.2],
+      [1.2, 0.2],
+      [6.2, 0.2],
+      [-1.8, -3.2],
+      [4.5, -7.6],
+    ];
+
+    const housingGeo = new THREE.BoxGeometry(1.88, 0.05, 0.34);
+    const housingMat = new THREE.MeshStandardMaterial({ color: 0x6d7d84, roughness: 0.45, metalness: 0.25 });
+    const tubeGeo = new THREE.BoxGeometry(1.8, 0.06, 0.26);
+
+    positions.forEach(([x, z], idx) => {
+      const baseMult = z >= 2.0 ? 1.04 : z >= -1.5 ? 0.82 : 0.52;
+      this.ceilingBaseMultipliers.push(baseMult);
+
+      const housing = new THREE.Mesh(housingGeo, housingMat);
+      housing.position.set(x, 3.575, z);
+      this.scene.add(housing);
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xdff9ff,
+        emissive: 0x9ceef7,
+        emissiveIntensity: 1.45 * baseMult,
+      });
+      const panel = new THREE.Mesh(tubeGeo, mat);
+      panel.position.set(x, 3.535, z);
+      this.scene.add(panel);
+      this.ceilingPanels.push(mat);
+
+      const light = new THREE.PointLight(0xd9f7ff, 15 * baseMult, 14, 1.58);
+      light.position.set(x, 3.32, z);
+      if (idx === 0 || idx === 4) {
+        light.castShadow = true;
+        light.shadow.mapSize.set(512, 512);
+        light.shadow.bias = -0.002;
+      }
+      this.scene.add(light);
+      this.ceilingLights.push(light);
+    });
+
+    const addSign = (title: string, sub: string, x: number, y: number, z: number, ry = 0, accent = '#72e0eb') => {
+      const tex = createAisleSignTexture(title, sub, accent);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.45,
+        roughness: 0.4,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.06), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = ry;
+      this.scene.add(mesh);
+
+      // Thin ceiling suspension wires for hanging aisle signs
+      if (y < 2.92) {
+        const wireMat = new THREE.MeshStandardMaterial({ color: 0x5c6b73, metalness: 0.3, roughness: 0.4 });
+        for (const wx of [-0.68, 0.68]) {
+          const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 3.6 - y, 6), wireMat);
+          wire.position.set(x + wx, y + (3.6 - y) * 0.5, z);
+          this.scene.add(wire);
+        }
+      }
+    };
+    addSign('AISLE 1', 'TEA · BREAD · RICE', -1.8, 2.85, 2.75);
+    addSign('AISLE 2', 'NOODLES · COFFEE · CHIPS', 1.4, 2.85, 2.75);
+    addSign('AISLE 3', 'WATER · JUICE · COLD', 4.6, 2.85, 2.75);
+    addSign('WAREHOUSE', 'RESTOCK & STAFF ONLY', -2.5, 2.95, -4.64, 0, '#eccb77');
+    addSign('SECURITY', 'CCTV & BREAKER', 3.3, 2.95, -4.64, 0, '#ff7b7b');
+
+    this.wallClockSurface = createWallClockSurface();
+    const wallClock = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.46, 0.08),
+      new THREE.MeshStandardMaterial({
+        map: this.wallClockSurface.texture,
+        emissiveMap: this.wallClockSurface.texture,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.65,
+      })
+    );
+    wallClock.position.set(-8.82, 2.65, 5.85);
+    wallClock.rotation.y = Math.PI / 2;
+    this.scene.add(wallClock);
+    this.updateWallClock('00:00', false);
+
+    this.stockLight = new THREE.PointLight(0xd6e8dd, 6.2, 10.5, 1.75);
+    this.stockLight.position.set(-4.5, 3.3, -7.8);
+    this.scene.add(this.stockLight);
+
+    for (const [x, z] of [
+      [0, 9.6],
+      [-4.2, -4.2],
+      [5.5, 0],
+    ] as [number, number][]) {
+      const l = new THREE.PointLight(0xff2e2e, 0, 14, 1.5);
+      l.position.set(x, 3.15, z);
+      this.scene.add(l);
+      this.emergencyLights.push(l);
+    }
+
+    const exteriorLight = new THREE.PointLight(0x55d8eb, 18, 18, 1.5);
+    exteriorLight.position.set(0, 3.8, 12.6);
+    this.scene.add(exteriorLight);
+  }
+
+  private buildFrontEntrance(): void {
+    const glassTex = createV3RainGlassTexture();
+    const glassMat = new THREE.MeshStandardMaterial({
+      map: glassTex,
+      color: 0x9ad4e4,
+      transparent: true,
+      opacity: 0.38,
+      roughness: 0.09,
+      metalness: 0.18,
+    });
+    const mullionMat = new THREE.MeshStandardMaterial({ color: 0x24333d, roughness: 0.42, metalness: 0.30 });
+
+    // Low tiled kick-wall sill beneath front plate glass windows
+    const sillMat = new THREE.MeshStandardMaterial({ color: 0x1a262e, roughness: 0.55, metalness: 0.16 });
+    const leftSill = new THREE.Mesh(new THREE.BoxGeometry(7.25, 0.28, 0.24), sillMat);
+    leftSill.position.set(-5.4, 0.14, 10.6);
+    this.scene.add(leftSill);
+    const rightSill = new THREE.Mesh(new THREE.BoxGeometry(7.25, 0.28, 0.24), sillMat);
+    rightSill.position.set(5.4, 0.14, 10.6);
+    this.scene.add(rightSill);
+
+    const leftWin = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.92, 0.1), glassMat);
+    leftWin.position.set(-5.4, 1.74, 10.6);
+    this.scene.add(leftWin);
+    this.addCollider(-9, -1.8, 10.4, 10.8);
+
+    const rightWin = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.92, 0.1), glassMat);
+    rightWin.position.set(5.4, 1.74, 10.6);
+    this.scene.add(rightWin);
+    this.addCollider(1.8, 9, 10.4, 10.8);
+
+    for (const mx of [-8.8, -7.0, -5.2, -3.5, -1.82, 1.82, 3.5, 5.2, 7.0, 8.8]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.3, 0.18), mullionMat);
+      bar.position.set(mx, 1.65, 10.6);
+      this.scene.add(bar);
+    }
+    const headerBar = new THREE.Mesh(new THREE.BoxGeometry(18, 0.18, 0.2), mullionMat);
+    headerBar.position.set(0, 3.15, 10.6);
+    this.scene.add(headerBar);
+
+    this.slidingDoorL = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.7, 0.09), glassMat);
+    this.slidingDoorL.position.set(-0.9, 1.35, 10.6);
+    this.scene.add(this.slidingDoorL);
+
+    this.slidingDoorR = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.7, 0.09), glassMat);
+    this.slidingDoorR.position.set(0.9, 1.35, 10.6);
+    this.scene.add(this.slidingDoorR);
+
+    // Subtle dark matte anodized aluminum horizontal door rails (non-emissive)
+    const doorRailMat = new THREE.MeshStandardMaterial({
+      color: 0x243038,
+      emissive: 0x000000,
+      roughness: 0.48,
+      metalness: 0.26,
+    });
+    const barL = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.022, 0.098), doorRailMat);
+    barL.position.set(0, -0.1, 0);
+    this.slidingDoorL.add(barL);
+    const barR = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.022, 0.098), doorRailMat);
+    barR.position.set(0, -0.1, 0);
+    this.slidingDoorR.add(barR);
+
+    this.addCollider(-1.8, 1.8, 10.35, 10.85, 'front_door_barrier');
+
+    // Red Illuminated EXIT Sign mounted above front sliding doors at (0, 3.18, 10.38)
+    const exitTex = createExitSignTexture();
+    const exitSignGroup = new THREE.Group();
+    exitSignGroup.position.set(0, 3.18, 10.38);
+    const exitHousing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.24, 0.07),
+      new THREE.MeshStandardMaterial({ color: 0x1d262d, roughness: 0.42, metalness: 0.28 })
+    );
+    const exitFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.56, 0.19),
+      new THREE.MeshStandardMaterial({
+        map: exitTex,
+        emissiveMap: exitTex,
+        emissive: 0xff4b4b,
+        emissiveIntensity: 1.25,
+        roughness: 0.25,
+      })
+    );
+    exitFace.position.z = -0.037;
+    exitFace.rotation.y = Math.PI;
+    exitSignGroup.add(exitHousing, exitFace);
+    this.scene.add(exitSignGroup);
+
+    // Damp Dark Ribbed Rubber Entrance Mat + Wet Rainwater Floor Sheen Decals (z = 8.6..10.3)
+    const entMat = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.9, 1.35),
+      new THREE.MeshStandardMaterial({
+        map: createEntranceMatTexture(),
+        roughness: 0.86,
+        metalness: 0.06,
+      })
+    );
+    entMat.rotation.x = -Math.PI / 2;
+    entMat.position.set(0, 0.007, 9.58);
+    this.scene.add(entMat);
+
+    const puddleTex = createWetPuddleTexture('140, 224, 242');
+    const puddleMat = new THREE.MeshStandardMaterial({
+      map: puddleTex,
+      transparent: true,
+      opacity: 0.36,
+      roughness: 0.06,
+      metalness: 0.28,
+      depthWrite: false,
+    });
+    for (const [px, pz, sx, sz] of [
+      [0.12, 8.72, 1.45, 0.92],
+      [-0.78, 8.38, 0.95, 0.68],
+      [0.92, 9.02, 1.05, 0.76],
+    ] as [number, number, number, number][]) {
+      const sheen = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), puddleMat);
+      sheen.rotation.x = -Math.PI / 2;
+      sheen.position.set(px, 0.005, pz);
+      this.scene.add(sheen);
+    }
+
+    // Compact yellow A-frame CAUTION WET FLOOR sign tucked neatly beside entrance
+    const coneGroup = new THREE.Group();
+    coneGroup.position.set(2.35, 0, 9.75);
+    coneGroup.rotation.y = -0.42;
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe2b622, roughness: 0.42 });
+    const legA = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.58, 0.024), yellowMat);
+    legA.position.set(0, 0.28, 0.09);
+    legA.rotation.x = -0.16;
+    const legB = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.58, 0.024), yellowMat);
+    legB.position.set(0, 0.28, -0.09);
+    legB.rotation.x = 0.16;
+    coneGroup.add(legA, legB);
+    this.scene.add(coneGroup);
+
+    const lockGroup = new THREE.Group();
+    lockGroup.position.set(-2.05, 1.32, 10.35);
+    lockGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.08), mullionMat));
+    this.doorLockLed = new THREE.MeshStandardMaterial({
+      color: 0x55ff99,
+      emissive: 0x33dd77,
+      emissiveIntensity: 1.5,
+    });
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.09), this.doorLockLed);
+    led.position.y = 0.08;
+    lockGroup.add(led);
+    this.scene.add(lockGroup);
+    this.registerInteractable({ id: 'front_door', object: lockGroup, range: 2.8, kind: 'front_door' });
+
+    const signTex = createNeonSignTexture();
+    this.neonSignMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissiveMap: signTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 1.1,
+    });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.5, 0.25), this.neonSignMat);
+    sign.position.set(0, 3.85, 11.15);
+    this.scene.add(sign);
+  }
+
+  private buildCheckoutCounter(): void {
+    // Sculpted 3D Checkout Counter (.glb with conveyor belt, bagging well & under-counter hide alcove)
+    const counterProp = spawnProp('prop_checkout_counter', { receiveShadow: true });
+    counterProp.position.set(-4.6, 0, 5.85);
+    this.scene.add(counterProp);
+    this.addCollider(-6.7, -2.5, 5.35, 6.35, 'checkout_counter');
+
+    // Anti-fatigue rubber mat behind counter
+    const mat = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.6, 1.1),
+      new THREE.MeshStandardMaterial({ map: createAntiFatigueMatTexture(), roughness: 0.88 })
+    );
+    mat.rotation.x = -Math.PI / 2;
+    mat.position.set(-4.6, 0.008, 6.95);
+    this.scene.add(mat);
+
+    // Under-Counter Hide Alcove target (invisible raycast hitbox so ZERO translucent banding blocks crouch view!)
+    const hideHitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(1.18, 0.8, 0.22),
+      new THREE.MeshBasicMaterial({
+        color: 0x05090d,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      })
+    );
+    hideHitbox.position.set(-4.6, 0.42, 6.32);
+    this.scene.add(hideHitbox);
+    this.registerInteractable({ id: 'hide_alcove', object: hideHitbox, range: 2.8, kind: 'hide_alcove' });
+
+    // Detailed Under-Counter Open Cubby Interior (Drop Safe, Cable Tray, POS Surge Strip & Receipt Rolls)
+    this.buildUnderCounterCubbyDetails();
+
+    // Rolling Security Shutter above counter
+    this.shutterMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(4.05, 1.45, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x3b4a54, roughness: 0.48, metalness: 0.3 })
+    );
+    this.shutterMesh.position.set(-4.6, 3.62, 5.42);
+    this.scene.add(this.shutterMesh);
+    this.registerInteractable({ id: 'counter_shutter', object: this.shutterMesh, range: 3.2, kind: 'counter_shutter' });
+
+    // Dedicated Counter Shutter Switch on counter left post
+    const shutterSwitch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.18, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0xd9a830, roughness: 0.42, metalness: 0.25 })
+    );
+    shutterSwitch.position.set(-6.58, 1.38, 5.95);
+    this.scene.add(shutterSwitch);
+    this.registerInteractable({ id: 'counter_shutter_btn', object: shutterSwitch, range: 3.0, kind: 'counter_shutter' });
+
+    // Bi-Optic Laser Barcode Scanner (.glb)
+    const scannerGroup = spawnProp('prop_barcode_scanner');
+    scannerGroup.position.set(-4.05, 1.02, 5.85);
+    this.scene.add(scannerGroup);
+    this.registerInteractable({ id: 'scanner', object: scannerGroup, range: 2.8, kind: 'scanner' });
+
+    // Sculpted POS Cash Register (.glb) + Live Dynamic Price Readout
+    const regGroup = spawnProp('prop_pos_register');
+    regGroup.position.set(-4.85, 1.02, 5.82);
+    this.registerLed = new THREE.MeshStandardMaterial({
+      color: 0xff5555,
+      emissive: 0xaa2222,
+      emissiveIntensity: 1.3,
+    });
+    this.registerScreenSurface = createDynamicScreenSurface(256, 128);
+    const posScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.16),
+      new THREE.MeshStandardMaterial({
+        map: this.registerScreenSurface.texture,
+        emissiveMap: this.registerScreenSurface.texture,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.85,
+      })
+    );
+    posScreen.position.set(0, 0.34, 0.16);
+    posScreen.rotation.x = -0.22;
+    regGroup.add(posScreen);
+    this.scene.add(regGroup);
+    this.updateRegisterDisplay('$0.00', 'OFFLINE');
+    this.registerInteractable({ id: 'register', object: regGroup, range: 2.9, kind: 'register' });
+
+    // RED REJECT BELL ("Bel Usir" .glb)
+    const rejectBell = spawnProp('prop_reject_bell');
+    rejectBell.position.set(-3.45, 1.02, 5.95);
+    this.scene.add(rejectBell);
+    this.registerInteractable({ id: 'reject_bell', object: rejectBell, range: 2.9, kind: 'reject_bell' });
+
+    // Service Bell (for Rule 01 recovery)
+    const serviceBell = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.09, 0.07, 16),
+      new THREE.MeshStandardMaterial({ color: 0xd9c27e, roughness: 0.35, metalness: 0.3 })
+    );
+    serviceBell.position.set(-3.08, 1.055, 6.08);
+    this.scene.add(serviceBell);
+    this.registerInteractable({ id: 'service_bell', object: serviceBell, range: 2.8, kind: 'service_bell' });
+
+    // Plastic Bag Stand + Expanding T-Shirt Grocery Bag (.glb)
+    const bagGroup = new THREE.Group();
+    bagGroup.position.set(-2.82, 1.02, 5.75);
+    bagGroup.add(spawnProp('prop_bag_stand'));
+    this.plasticBagGroup = spawnProp('prop_plastic_bag');
+    this.plasticBagGroup.position.set(0, 0.02, 0);
+    this.plasticBagGroup.scale.set(0.75, 0.75, 0.75);
+    bagGroup.add(this.plasticBagGroup);
+    this.scene.add(bagGroup);
+    this.registerInteractable({ id: 'bag_stand', object: bagGroup, range: 2.9, kind: 'bag_stand' });
+
+    // Customer Shopping Basket on Counter (.glb)
+    this.counterBasketGroup = spawnProp('prop_shopping_basket');
+    this.counterBasketGroup.position.set(-3.95, 1.02, 5.48);
+    this.counterBasketGroup.visible = false;
+    this.scene.add(this.counterBasketGroup);
+
+    // Payment Tray: Crisp Cash Notes vs. Wet Dark Leaf Money (.glb)
+    this.cashTrayGroup = new THREE.Group();
+    this.cashTrayGroup.position.set(-4.42, 1.025, 5.45);
+    this.cashTrayGroup.visible = false;
+    const trayPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.02, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x1d2b34, roughness: 0.45 })
+    );
+    this.cashNotesMesh = spawnProp('prop_cash_notes');
+    this.cashNotesMesh.position.y = 0.015;
+    this.cashNotesMesh.visible = false;
+    this.leafMoneyMesh = spawnProp('prop_leaf_money');
+    this.leafMoneyMesh.position.y = 0.015;
+    this.leafMoneyMesh.visible = false;
+    this.cashTrayGroup.add(trayPlate, this.cashNotesMesh, this.leafMoneyMesh);
+    this.scene.add(this.cashTrayGroup);
+    this.registerInteractable({ id: 'cash_tray', object: this.cashTrayGroup, range: 2.9, kind: 'cash_tray' });
+
+    // Countertop Security CRT Monitor (.glb) + LIVE 3D Curved Screen Plane + Tactile Bezel Buttons!
+    const counterCctv = spawnProp('prop_cctv_crt');
+    counterCctv.position.set(-6.32, 1.02, 5.82);
+    counterCctv.rotation.y = 0.38;
+
+    // Exact prop_cctv_crt local screen face sits at Y = 0.288m, Z = +0.1917m (W = 0.41m, H = 0.25m)
+    const liveCrtScreen = this.createCurvedCrtScreenMesh(0.404, 0.244);
+    liveCrtScreen.position.set(0, 0.288, 0.194);
+    counterCctv.add(liveCrtScreen);
+
+    this.scene.add(counterCctv);
+    this.registerInteractable({ id: 'counter_cctv', object: counterCctv, range: 3.0, kind: 'counter_cctv' });
+
+    // Two interactive physical bezel buttons mounted right on the CRT lower control strip
+    const camBtnMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.044, 0.026, 0.016),
+      new THREE.MeshStandardMaterial({
+        color: 0x48d8eb,
+        emissive: 0x186b78,
+        emissiveIntensity: 0.9,
+        roughness: 0.3,
+      })
+    );
+    camBtnMesh.position.set(-0.068, 0.100, 0.198);
+    counterCctv.add(camBtnMesh);
+    this.registerInteractable({ id: 'counter_cctv_cam', object: camBtnMesh, range: 3.0, kind: 'counter_cctv' });
+
+    const nvBtnMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.044, 0.026, 0.016),
+      new THREE.MeshStandardMaterial({
+        color: 0x58ff8a,
+        emissive: 0x1e8a3e,
+        emissiveIntensity: 1.1,
+        roughness: 0.3,
+      })
+    );
+    nvBtnMesh.position.set(0.038, 0.100, 0.198);
+    counterCctv.add(nvBtnMesh);
+    this.registerInteractable({ id: 'counter_cctv_nv', object: nvBtnMesh, range: 3.0, kind: 'counter_cctv' });
+
+    // Receipt Printer + Scare 1 Hidden Tiny Grey Hand
+    const printerGroup = new THREE.Group();
+    printerGroup.position.set(-5.42, 1.12, 5.85);
+    const pBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.18, 0.26),
+      new THREE.MeshStandardMaterial({ color: 0x1a2026 })
+    );
+    const paper = new THREE.Mesh(
+      new THREE.BoxGeometry(0.13, 0.16, 0.01),
+      new THREE.MeshStandardMaterial({ color: 0xf4f4ee })
+    );
+    paper.position.set(0, 0.15, 0);
+    printerGroup.add(pBox, paper);
+
+    this.receiptHand = new THREE.Group();
+    this.receiptHand.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.14, 0.04),
+        new THREE.MeshStandardMaterial({ color: 0x7a8286, roughness: 0.8 })
+      )
+    );
+    this.receiptHand.visible = false;
+    printerGroup.add(this.receiptHand);
+    this.scene.add(printerGroup);
+    this.registerInteractable({ id: 'receipt_printer', object: printerGroup, range: 2.6, kind: 'receipt_printer' });
+
+    // Printed Rulebook Binder on counter
+    const book = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.05, 0.38),
+      new THREE.MeshStandardMaterial({ color: 0x7a2a2a, roughness: 0.72 })
+    );
+    book.position.set(-5.82, 1.045, 5.92);
+    this.scene.add(book);
+    this.registerInteractable({ id: 'rulebook_prop', object: book, range: 2.9, kind: 'rulebook_prop' });
+
+    // Employee Landline Phone (.glb) on back credenza
+    const phone = spawnProp('prop_store_phone');
+    phone.position.set(-8.25, 1.02, 6.45);
+    phone.rotation.y = Math.PI / 2;
+    this.scene.add(phone);
+    this.registerInteractable({ id: 'store_phone', object: phone, range: 2.9, kind: 'store_phone' });
+
+    // Back Clerk Credenza supporting Vintage Radio, Steamed Bun Warmer & Hot Coffee Dispenser
+    const radioShelf = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.95, 1.75),
+      new THREE.MeshStandardMaterial({ color: 0x24333b, roughness: 0.62, metalness: 0.12 })
+    );
+    radioShelf.position.set(-8.45, 0.475, 8.12);
+    this.scene.add(radioShelf);
+    this.addCollider(-8.9, -8.0, 7.22, 9.02);
+
+    const radio = spawnProp('prop_vintage_radio');
+    radio.position.set(-8.35, 0.95, 8.15);
+    radio.rotation.y = Math.PI / 2;
+    this.radioDialLight = new THREE.PointLight(0xffaa33, 0, 2.4, 1.6);
+    this.radioDialLight.position.set(0, 0.16, 0.12);
+    radio.add(this.radioDialLight);
+    this.scene.add(radio);
+    this.registerInteractable({ id: 'vintage_radio', object: radio, range: 3.0, kind: 'vintage_radio' });
+
+    // Employee Badge
+    const badge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.02, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x5bc6d6, emissive: 0x1b4d57, emissiveIntensity: 0.5 })
+    );
+    badge.position.set(-5.82, 1.03, 5.52);
+    this.scene.add(badge);
+    this.registerInteractable({ id: 'employee_badge', object: badge, range: 2.8, kind: 'employee_badge' });
+
+    // Sticky note reminder on counter edge
+    const note = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.22, 0.22),
+      new THREE.MeshStandardMaterial({
+        map: createStickyNoteTexture(['CHECK CCTV NV', 'RING RED BELL', 'ON ANOMALIES!']),
+        roughness: 0.85,
+      })
+    );
+    note.position.set(-4.85, 0.86, 6.32);
+    this.scene.add(note);
+
+    // Manager Verification Terminal: Sleek Flat Slim Office LCD Ledger Monitor + Low-Profile Keyboard
+    const termGroup = new THREE.Group();
+    termGroup.position.set(-8.4, 1.0, 5.5);
+    const termDesk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 1.0, 2.15),
+      new THREE.MeshStandardMaterial({ color: 0x2a3b44, roughness: 0.62 })
+    );
+    termDesk.position.set(0, -0.5, 0.15);
+
+    const lcdGroup = new THREE.Group();
+    lcdGroup.position.set(-0.02, 0, -0.25);
+    lcdGroup.rotation.y = Math.PI / 2;
+
+    const lcdChassisMat = new THREE.MeshStandardMaterial({
+      color: 0x182128,
+      roughness: 0.44,
+      metalness: 0.24,
+    });
+    const lcdBase = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.016, 0.15), lcdChassisMat);
+    lcdBase.position.set(0, 0.008, 0);
+    const lcdNeck = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.14, 0.028), lcdChassisMat);
+    lcdNeck.position.set(0, 0.078, -0.028);
+
+    const lcdPanel = new THREE.Group();
+    lcdPanel.position.set(0, 0.215, 0);
+    lcdPanel.rotation.x = -0.08;
+    const lcdBezel = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.28, 0.03), lcdChassisMat);
+    const ledgerTex = createManagerLedgerScreenTexture();
+    const lcdScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.408, 0.244),
+      new THREE.MeshStandardMaterial({
+        map: ledgerTex,
+        emissiveMap: ledgerTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.78,
+        roughness: 0.2,
+      })
+    );
+    lcdScreen.position.z = 0.016;
+    const lcdPwrLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.012, 0.006, 0.006),
+      new THREE.MeshStandardMaterial({ color: 0x4cff94, emissive: 0x22cc66, emissiveIntensity: 1.1 })
+    );
+    lcdPwrLed.position.set(0.185, -0.128, 0.016);
+    lcdPanel.add(lcdBezel, lcdScreen, lcdPwrLed);
+
+    // Low-profile office keyboard & mouse in front of LCD monitor
+    const kbBody = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.014, 0.118), lcdChassisMat);
+    kbBody.position.set(-0.02, 0.008, 0.155);
+    kbBody.rotation.x = 0.05;
+    const kbKeys = new THREE.Mesh(
+      new THREE.BoxGeometry(0.31, 0.008, 0.088),
+      new THREE.MeshStandardMaterial({ color: 0x25323c, roughness: 0.62 })
+    );
+    kbKeys.position.set(-0.02, 0.016, 0.155);
+    kbKeys.rotation.x = 0.05;
+    const mouseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.018, 0.092), lcdChassisMat);
+    mouseMesh.position.set(0.21, 0.01, 0.155);
+
+    lcdGroup.add(lcdBase, lcdNeck, lcdPanel, kbBody, kbKeys, mouseMesh);
+    termGroup.add(termDesk, lcdGroup);
+    this.scene.add(termGroup);
+    this.addCollider(-8.9, -7.95, 4.55, 6.65);
+    this.registerInteractable({ id: 'manager_terminal', object: termGroup, range: 3.0, kind: 'manager_terminal' });
+
+    // Time Clock Punch on West wall
+    const clockBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.42, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x3b4852, emissive: 0x26444a, emissiveIntensity: 0.6 })
+    );
+    clockBox.position.set(-8.8, 1.55, 7.02);
+    this.scene.add(clockBox);
+    this.registerInteractable({ id: 'time_clock', object: clockBox, range: 2.9, kind: 'time_clock' });
+  }
+
+  private buildUnderCounterCubbyDetails(): void {
+    const cubbyGroup = new THREE.Group();
+    cubbyGroup.position.set(-4.6, 0, 5.85);
+
+    // Clean dark slate interior back & shelf trim covering stretched inner counter wall
+    const backPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(1.18, 0.8, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0x141d24, roughness: 0.78 })
+    );
+    backPanel.position.set(0, 0.43, -0.33);
+    cubbyGroup.add(backPanel);
+
+    // Heavy Steel Under-Counter Drop Safe on left side of cubby
+    const safeBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.42, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x25323b, roughness: 0.45, metalness: 0.28 })
+    );
+    safeBody.position.set(-0.36, 0.235, -0.08);
+    const safeDoor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.30, 0.34, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0x32424d, roughness: 0.38, metalness: 0.3 })
+    );
+    safeDoor.position.set(-0.36, 0.225, 0.095);
+    const safeKeypad = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.1, 0.026),
+      new THREE.MeshStandardMaterial({ color: 0x11161a, emissive: 0x1e5c48, emissiveIntensity: 0.7 })
+    );
+    safeKeypad.position.set(-0.31, 0.26, 0.105);
+    const safeHandle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12),
+      new THREE.MeshStandardMaterial({ color: 0xc8b274, roughness: 0.3, metalness: 0.32 })
+    );
+    safeHandle.rotation.x = Math.PI / 2;
+    safeHandle.position.set(-0.43, 0.24, 0.11);
+    cubbyGroup.add(safeBody, safeDoor, safeKeypad, safeHandle);
+
+    // Mounted POS Power Surge Strip + Cable Conduit Tray along upper back
+    const cableTray = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.045, 0.065),
+      new THREE.MeshStandardMaterial({ color: 0xd8dad4, roughness: 0.5 })
+    );
+    cableTray.position.set(0.14, 0.74, -0.26);
+    const surgeLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.02, 0.07),
+      new THREE.MeshStandardMaterial({ color: 0xff6b35, emissive: 0xff5518, emissiveIntensity: 1.4 })
+    );
+    surgeLed.position.set(-0.16, 0.74, -0.258);
+    cubbyGroup.add(cableTray, surgeLed);
+
+    // Stacked spare thermal receipt paper rolls & green First-Aid kit on right side
+    const rollMat = new THREE.MeshStandardMaterial({ color: 0xeeede4, roughness: 0.65 });
+    for (let i = 0; i < 3; i++) {
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.08, 14), rollMat);
+      roll.position.set(0.34 + (i % 2) * 0.095, 0.07 + Math.floor(i / 2) * 0.08, -0.14);
+      cubbyGroup.add(roll);
+    }
+    const firstAid = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.15, 0.09),
+      new THREE.MeshStandardMaterial({ color: 0xecf2ef, roughness: 0.48 })
+    );
+    firstAid.position.set(0.38, 0.11, 0.06);
+    const crossV = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.09, 0.095),
+      new THREE.MeshStandardMaterial({ color: 0x269b58 })
+    );
+    crossV.position.copy(firstAid.position);
+    const crossH = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.03, 0.095),
+      new THREE.MeshStandardMaterial({ color: 0x269b58 })
+    );
+    crossH.position.copy(firstAid.position);
+    cubbyGroup.add(firstAid, crossV, crossH);
+
+    this.scene.add(cubbyGroup);
+  }
+
+  private buildBackCounterAndWallDetails(): void {
+    // 1. BACK-COUNTER TOBACCO & NIGHT-MEDS DISPLAY CABINETS (West wall x = -8.85, z = 3.35..6.15)
+    const cabFrameMat = new THREE.MeshStandardMaterial({ color: 0x19242c, roughness: 0.5, metalness: 0.22 });
+    const shelfLipMat = new THREE.MeshStandardMaterial({ color: 0x38505c, roughness: 0.42, metalness: 0.25 });
+
+    // Overhead wide Tobacco Rack directly behind checkout counter (z = 4.60..6.15, y = 1.50..2.34)
+    const upperCab = new THREE.Group();
+    upperCab.position.set(-8.69, 1.92, 5.38);
+    const upperShell = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.86, 1.56), cabFrameMat);
+    upperCab.add(upperShell);
+
+    const tobHeaderTex = createHeaderBannerTexture(
+      'TOBACCO · COUNTER GOODS',
+      'ID REQUIRED · NIGHT MEDS',
+      '#0b1b24',
+      '#5ee4f5'
+    );
+    const tobHeader = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.18),
+      new THREE.MeshStandardMaterial({
+        map: tobHeaderTex,
+        emissiveMap: tobHeaderTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.8,
+      })
+    );
+    tobHeader.position.set(0.145, 0.32, 0);
+    tobHeader.rotation.y = Math.PI / 2;
+    upperCab.add(tobHeader);
+
+    for (const sy of [-0.32, -0.14, 0.04]) {
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 1.48), shelfLipMat);
+      shelf.position.set(0.04, sy, 0);
+      upperCab.add(shelf);
+    }
+    this.scene.add(upperCab);
+
+    // Companion floor-standing Counter Goods & Medicine Cabinet (z = 3.35..4.48, y = 0..2.35)
+    const tallCab = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.35, 1.12), cabFrameMat);
+    tallCab.position.set(-8.64, 1.175, 3.92);
+    this.scene.add(tallCab);
+    this.addCollider(-8.9, -8.35, 3.34, 4.5);
+
+    // Instanced miniature colorful tobacco & night-meds packs across both cabinets (single draw call!)
+    const packGeo = new THREE.BoxGeometry(0.055, 0.11, 0.072);
+    const packMat = new THREE.MeshStandardMaterial({
+      map: createProductBoxAtlasTexture(),
+      roughness: 0.42,
+      metalness: 0.06,
+    });
+    const palette = [
+      0xd93832, 0x2678c9, 0x2ba86a, 0xe2b23b, 0xedeff2, 0x1f3a68, 0xc84b7a, 0x3ec4d6,
+    ];
+    const packCoords: [number, number, number, number][] = [];
+    for (const rowY of [1.66, 1.84, 2.02]) {
+      for (let i = 0; i < 16; i++) {
+        packCoords.push([-8.58, rowY, 4.70 + i * 0.088, palette[i % palette.length]]);
+      }
+    }
+    for (const rowY of [1.15, 1.42, 1.69, 1.96]) {
+      for (let i = 0; i < 10; i++) {
+        packCoords.push([-8.44, rowY, 3.46 + i * 0.095, palette[(i + 3) % palette.length]]);
+      }
+    }
+    const packInst = new THREE.InstancedMesh(packGeo, packMat, packCoords.length);
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    packCoords.forEach(([px, py, pz, hex], idx) => {
+      dummy.position.set(px, py, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      packInst.setMatrixAt(idx, dummy.matrix);
+      col.setHex(hex);
+      packInst.setColorAt(idx, col);
+    });
+    packInst.instanceMatrix.needsUpdate = true;
+    if (packInst.instanceColor) packInst.instanceColor.needsUpdate = true;
+    this.scene.add(packInst);
+
+    // Protective glass cover over upper tobacco shelves
+    const tobGlass = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.48, 0.56),
+      new THREE.MeshStandardMaterial({
+        color: 0x9adcf0,
+        transparent: true,
+        opacity: 0.2,
+        roughness: 0.1,
+        metalness: 0.2,
+      })
+    );
+    tobGlass.position.set(-8.545, 1.84, 5.38);
+    tobGlass.rotation.y = Math.PI / 2;
+    this.scene.add(tobGlass);
+
+    // 2. STEAMED BUN WARMER & 24H HOT COFFEE DISPENSER ON CLERK CREDENZA (x = -8.42, z = 7.38..8.90)
+    // Steamed Bun / Nikuman Warm Showcase (z = 7.56, alongside Vintage Radio at z = 8.15)
+    const bunWarmer = new THREE.Group();
+    bunWarmer.position.set(-8.42, 0.95, 7.56);
+    const warmerBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.09, 0.48),
+      new THREE.MeshStandardMaterial({ color: 0xb82828, roughness: 0.42, metalness: 0.2 })
+    );
+    warmerBase.position.y = 0.045;
+    const warmerRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.08, 0.5),
+      new THREE.MeshStandardMaterial({
+        color: 0xd93829,
+        emissive: 0x6e1810,
+        emissiveIntensity: 0.55,
+        roughness: 0.38,
+      })
+    );
+    warmerRoof.position.y = 0.54;
+    const warmCore = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.4, 0.42),
+      new THREE.MeshStandardMaterial({
+        color: 0xffcf75,
+        emissive: 0xff9b26,
+        emissiveIntensity: 0.65,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.14,
+      })
+    );
+    warmCore.position.y = 0.29;
+    bunWarmer.add(warmerBase, warmerRoof, warmCore);
+
+    // 9 plump steamed buns on 3 warm wire tiers
+    const bunGeo = new THREE.SphereGeometry(0.042, 12, 8);
+    bunGeo.scale(1, 0.68, 1);
+    const bunMat = new THREE.MeshStandardMaterial({
+      color: 0xfbf4e4,
+      emissive: 0x4a2c0a,
+      emissiveIntensity: 0.25,
+      roughness: 0.68,
+    });
+    for (let tier = 0; tier < 3; tier++) {
+      const rack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.012, 0.38),
+        new THREE.MeshStandardMaterial({ color: 0xc8d0d4, metalness: 0.3, roughness: 0.3 })
+      );
+      rack.position.y = 0.15 + tier * 0.12;
+      bunWarmer.add(rack);
+      for (let b = -1; b <= 1; b++) {
+        const bun = new THREE.Mesh(bunGeo, bunMat);
+        bun.position.set(0.02, 0.175 + tier * 0.12, b * 0.11);
+        bunWarmer.add(bun);
+      }
+    }
+    const warmLight = new THREE.PointLight(0xffa93a, 2.2, 2.8, 1.6);
+    warmLight.position.set(0.18, 0.34, 0);
+    bunWarmer.add(warmLight);
+    this.scene.add(bunWarmer);
+
+    // Commercial Hot Coffee Dispenser + Stacked Paper Cups (z = 8.66)
+    const coffeeGroup = new THREE.Group();
+    coffeeGroup.position.set(-8.42, 0.95, 8.66);
+    const machineBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.58, 0.44),
+      new THREE.MeshStandardMaterial({ color: 0x1b2228, roughness: 0.38, metalness: 0.28 })
+    );
+    machineBody.position.y = 0.29;
+    const coffeePanelTex = createHeaderBannerTexture('24H FRESH COFFEE', 'HOT AMERICANO · LATTE', '#140c08', '#ffad42');
+    const coffeePanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.38, 0.15),
+      new THREE.MeshStandardMaterial({
+        map: coffeePanelTex,
+        emissiveMap: coffeePanelTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.85,
+      })
+    );
+    coffeePanel.position.set(0.215, 0.46, 0);
+    coffeePanel.rotation.y = Math.PI / 2;
+    const dripTray = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.03, 0.38),
+      new THREE.MeshStandardMaterial({ color: 0x8d9aa2, metalness: 0.3, roughness: 0.28 })
+    );
+    dripTray.position.set(0.24, 0.02, 0);
+    coffeeGroup.add(machineBody, coffeePanel, dripTray);
+
+    // Stacked takeaway cups beside machine
+    const cupMat = new THREE.MeshStandardMaterial({ color: 0xeae2d2, roughness: 0.6 });
+    for (let s = 0; s < 2; s++) {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.24 + s * 0.06, 12), cupMat);
+      stack.position.set(0.1, 0.12 + s * 0.03, 0.31 + s * 0.11);
+      coffeeGroup.add(stack);
+    }
+    this.scene.add(coffeeGroup);
+
+    // 3. MOUNT GPT ASTRA'S 8 VINTAGE-MODERN INDONESIAN STORE POSTERS (2x4 ATLAS, 2:1 LANDSCAPE)
+    const posterAtlasTex = new THREE.TextureLoader().load('./media/tex_store_posters_atlas.webp');
+    posterAtlasTex.colorSpace = THREE.SRGBColorSpace;
+    posterAtlasTex.anisotropy = 8;
+
+    const sharedPosterMat = new THREE.MeshStandardMaterial({
+      map: posterAtlasTex,
+      roughness: 0.6,
+      metalness: 0.02,
+    });
+    const sharedFrameGeo = new THREE.BoxGeometry(1.23, 0.64, 0.02);
+    const sharedFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x1b242c,
+      roughness: 0.52,
+      metalness: 0.18,
+    });
+
+    const addAtlasPoster = (
+      col: 0 | 1,
+      rowFromTop: 0 | 1 | 2 | 3,
+      x: number,
+      y: number,
+      z: number,
+      ry: number
+    ) => {
+      const pad = 0.004;
+      const u0 = col * 0.5 + pad;
+      const u1 = (col + 1) * 0.5 - pad;
+      const v1 = 1.0 - rowFromTop * 0.25 - pad;
+      const v0 = 1.0 - (rowFromTop + 1) * 0.25 + pad;
+
+      const geo = new THREE.PlaneGeometry(1.18, 0.59);
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) {
+        const su = uv.getX(i);
+        const sv = uv.getY(i);
+        uv.setXY(i, u0 + su * (u1 - u0), v0 + sv * (v1 - v0));
+      }
+      uv.needsUpdate = true;
+
+      const posterGroup = new THREE.Group();
+      posterGroup.position.set(x, y, z);
+      posterGroup.rotation.y = ry;
+
+      const frameMesh = new THREE.Mesh(sharedFrameGeo, sharedFrameMat);
+      const printMesh = new THREE.Mesh(geo, sharedPosterMat);
+      printMesh.position.z = 0.012;
+
+      posterGroup.add(frameMesh, printMesh);
+      this.scene.add(posterGroup);
+    };
+
+    // 1. WASPADA UANG PALSU (West wall right beside/ahead of Checkout Counter)
+    addAtlasPoster(0, 2, -8.83, 1.92, 2.55, Math.PI / 2);
+    // 2. MI PEDAS (West wall mid-aisle)
+    addAtlasPoster(1, 0, -8.83, 1.92, -0.35, Math.PI / 2);
+    // 3. CCTV 24 JAM (West wall back section)
+    addAtlasPoster(0, 1, -8.83, 1.92, -3.15, Math.PI / 2);
+    // 4. RAK ROKOK · 21+ (West wall above/beside Tobacco & Counter Goods cabinet)
+    addAtlasPoster(1, 2, -8.83, 2.68, 4.25, Math.PI / 2);
+    // 5. KOPI MALAM (West wall right above 24H Coffee Dispenser & Bun Warmer)
+    addAtlasPoster(0, 0, -8.83, 2.05, 8.12, Math.PI / 2);
+    // 6. JADWAL PIKET (North partition wall right next to Warehouse / Staff Door)
+    addAtlasPoster(1, 1, -4.95, 1.86, -4.65, 0);
+    // 7. PINTU DARURAT (North partition wall right of Warehouse door)
+    addAtlasPoster(1, 3, 0.35, 1.86, -4.65, 0);
+    // 8. TITIP PAYUNG (East wall right near Entrance & Umbrella Stand)
+    addAtlasPoster(0, 3, 8.83, 1.86, 7.65, -Math.PI / 2);
+  }
+
+  private buildCeilingHvacAndMirrors(): void {
+    // 1. Two 4-Way Ceiling AC Cassettes with Louver Vents
+    const acBodyMat = new THREE.MeshStandardMaterial({ color: 0xdce4e6, roughness: 0.48, metalness: 0.08 });
+    const acVentMat = new THREE.MeshStandardMaterial({ color: 0x222e36, roughness: 0.6, metalness: 0.16 });
+    const acLedMat = new THREE.MeshStandardMaterial({
+      color: 0x4cff94,
+      emissive: 0x22cc66,
+      emissiveIntensity: 1.2,
+    });
+
+    for (const [ax, az] of [
+      [-1.6, 4.2],
+      [3.2, -2.4],
+    ] as [number, number][]) {
+      const ac = new THREE.Group();
+      ac.position.set(ax, 3.54, az);
+      ac.add(new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.1, 0.96), acBodyMat));
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.02, 0.56), acVentMat);
+      grille.position.y = -0.048;
+      ac.add(grille);
+
+      for (const [vx, vz, sx, sz] of [
+        [0, 0.38, 0.64, 0.07],
+        [0, -0.38, 0.64, 0.07],
+        [0.38, 0, 0.07, 0.64],
+        [-0.38, 0, 0.07, 0.64],
+      ] as [number, number, number, number][]) {
+        const slot = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.022, sz), acVentMat);
+        slot.position.set(vx, -0.048, vz);
+        ac.add(slot);
+      }
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.04), acLedMat);
+      led.position.set(0.38, -0.05, 0.38);
+      ac.add(led);
+      this.scene.add(ac);
+    }
+
+    // 2. Exposed Galvanized Sheet-Metal Air Duct along back ceiling (y = 3.44, z = -3.6)
+    const ductMat = new THREE.MeshStandardMaterial({ color: 0x839199, roughness: 0.38, metalness: 0.3 });
+    const flangeMat = new THREE.MeshStandardMaterial({ color: 0x5c6a73, roughness: 0.42, metalness: 0.3 });
+
+    const mainDuct = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.24, 0.44), ductMat);
+    mainDuct.position.set(0, 3.44, -3.6);
+    this.scene.add(mainDuct);
+
+    for (let fx = -7.2; fx <= 7.2; fx += 2.4) {
+      const flange = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.48), flangeMat);
+      flange.position.set(fx, 3.44, -3.6);
+      this.scene.add(flange);
+    }
+
+    // Stockroom ceiling branch duct
+    const stockDuct = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.22, 0.38), ductMat);
+    stockDuct.position.set(-4.6, 3.45, -9.85);
+    this.scene.add(stockDuct);
+
+    // 3. Two Corner Convex Security Mirrors at (-8.4, 3.3, 10.0) and (8.4, 3.3, -4.2)
+    const mirrorTex = createConvexMirrorTexture();
+    const mirrorSurfaceMat = new THREE.MeshStandardMaterial({
+      map: mirrorTex,
+      roughness: 0.08,
+      metalness: 0.32,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.45, metalness: 0.16 });
+    const bracketMat = new THREE.MeshStandardMaterial({ color: 0x26323a, roughness: 0.45, metalness: 0.28 });
+
+    const addConvexMirror = (mx: number, my: number, mz: number, lookX: number, lookY: number, lookZ: number) => {
+      const grp = new THREE.Group();
+      grp.position.set(mx, my, mz);
+
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 8), bracketMat);
+      arm.position.set(0, 0.18, 0);
+      grp.add(arm);
+
+      const head = new THREE.Group();
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.42),
+        mirrorSurfaceMat
+      );
+      dome.rotation.x = Math.PI / 2;
+      dome.scale.set(1, 1, 0.48);
+
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.022, 8, 24), rimMat);
+      rim.position.z = 0.07;
+
+      const backing = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.26, 0.04, 20), bracketMat);
+      backing.rotation.x = Math.PI / 2;
+      backing.position.z = 0.05;
+
+      head.add(dome, rim, backing);
+      grp.add(head);
+      this.scene.add(grp);
+      head.lookAt(lookX, lookY, lookZ);
+    };
+
+    addConvexMirror(-8.4, 3.25, 10.0, -1.5, 1.4, 3.5);
+    addConvexMirror(8.4, 3.25, -4.2, 2.2, 1.4, 2.5);
+  }
+
+  private buildCentralAisles(): void {
+    const configs: {
+      id: 'aisle1' | 'aisle2' | 'aisle3';
+      x: number;
+      propA: PropId;
+      propB: PropId;
+      propC: PropId;
+      railAccent: string;
+    }[] = [
+      {
+        id: 'aisle1',
+        x: -1.8,
+        propA: 'item_tea_carton',
+        propB: 'item_milk_bread',
+        propC: 'item_rice_sack',
+        railAccent: '#26b8c9',
+      },
+      {
+        id: 'aisle2',
+        x: 1.4,
+        propA: 'item_cup_noodles',
+        propB: 'item_snack_chips',
+        propC: 'item_canned_coffee',
+        railAccent: '#e29828',
+      },
+      {
+        id: 'aisle3',
+        x: 4.6,
+        propA: 'item_water_bottle',
+        propB: 'item_juice_box',
+        propC: 'item_tea_carton',
+        railAccent: '#289ce0',
+      },
+    ];
+
+    const shelfHeights = [0.38, 0.82, 1.26, 1.7];
+    const backBoxGeo = new THREE.BoxGeometry(0.14, 0.18, 0.16);
+    const backBoxMat = new THREE.MeshStandardMaterial({
+      map: createProductBoxAtlasTexture(),
+      roughness: 0.48,
+      metalness: 0.05,
+    });
+    const backTransforms: [number, number, number, number, number, number, number][] = [];
+    const boxColors = [0xd94436, 0x349e62, 0xe8a82e, 0x2b7ec9, 0xe6dec8, 0x8c4bc2, 0x24a8b8];
+
+    for (const cfg of configs) {
+      // Real 3D Slotted Gondola Shelving Unit (.glb)
+      const gondola = spawnProp('prop_gondola_shelf', { receiveShadow: true });
+      gondola.position.set(cfg.x, 0, 0.1);
+      this.scene.add(gondola);
+      this.addCollider(cfg.x - 0.46, cfg.x + 0.46, -2.55, 2.75);
+      this.registerInteractable({
+        id: `shelf_${cfg.id}`,
+        object: gondola,
+        range: 2.9,
+        kind: 'shelf_slot',
+      });
+
+      // Crisp yellow/cyan shelf price-tag rail strips along front lip of all 4 tiers (both sides)
+      const railTex = createShelfPriceRailTexture(cfg.railAccent, '#f4cf42');
+      const railMat = new THREE.MeshStandardMaterial({ map: railTex, roughness: 0.38 });
+      const railGeo = new THREE.PlaneGeometry(5.14, 0.048);
+      for (const sy of shelfHeights) {
+        const leftRail = new THREE.Mesh(railGeo, railMat);
+        leftRail.position.set(cfg.x - 0.436, sy - 0.002, 0.1);
+        leftRail.rotation.y = -Math.PI / 2;
+        leftRail.rotation.z = 0;
+        this.scene.add(leftRail);
+
+        const rightRail = new THREE.Mesh(railGeo, railMat);
+        rightRail.position.set(cfg.x + 0.436, sy - 0.002, 0.1);
+        rightRail.rotation.y = Math.PI / 2;
+        this.scene.add(rightRail);
+      }
+
+      // Populate 4 rich multi-tier stock clusters per aisle using real 3D food .glb props
+      // (Positioned at x +/- 0.24 so they never collide with pickable hero items at +/- 0.44!)
+      const clusters: THREE.Object3D[] = [];
+      for (let c = 0; c < 4; c++) {
+        const group = new THREE.Group();
+        const zBase = -1.95 + c * 1.18;
+
+        // Tier 2 (0.82) & Tier 4 (1.70) front rows
+        const yMid = c % 2 === 0 ? 0.82 : 1.26;
+        const yTop = 1.7;
+        for (let k = 0; k < 3; k++) {
+          const zPos = zBase + k * 0.25;
+          const mL = spawnProp(k % 2 === 0 ? cfg.propA : cfg.propB);
+          mL.position.set(cfg.x - 0.24, yMid, zPos);
+          group.add(mL);
+
+          const mR = spawnProp(k % 2 === 0 ? cfg.propB : cfg.propA);
+          mR.position.set(cfg.x + 0.24, yMid, zPos);
+          group.add(mR);
+
+          if (k < 2) {
+            const tL = spawnProp(cfg.propB);
+            tL.position.set(cfg.x - 0.25, yTop, zBase + k * 0.32);
+            group.add(tL);
+
+            const tR = spawnProp(cfg.propA);
+            tR.position.set(cfg.x + 0.25, yTop, zBase + k * 0.32);
+            group.add(tR);
+          }
+        }
+
+        // Bottom tier (0.38) bulk rice sacks / drink multipacks
+        const botL = spawnProp(cfg.propC);
+        botL.position.set(cfg.x - 0.25, 0.38, zBase + 0.22);
+        const botR = spawnProp(cfg.propC);
+        botR.position.set(cfg.x + 0.25, 0.38, zBase + 0.22);
+        group.add(botL, botR);
+
+        this.scene.add(group);
+        clusters.push(group);
+      }
+      this.shelfStockVisuals[cfg.id] = clusters;
+
+      // Dense inner-row boxed konbini goods on all 4 shelf levels via InstancedMesh
+      for (let ti = 0; ti < shelfHeights.length; ti++) {
+        const sy = shelfHeights[ti];
+        const boxH = ti === 0 ? 1.25 : 0.92;
+        for (const side of [-1, 1]) {
+          for (let zi = 0; zi < 16; zi++) {
+            const bz = -2.18 + zi * 0.3;
+            const cHex = boxColors[(zi + ti * 2 + (side > 0 ? 1 : 0)) % boxColors.length];
+            backTransforms.push([cfg.x + side * 0.13, sy + 0.09 * boxH, bz, 1, boxH, 1, cHex]);
+          }
+        }
+      }
+    }
+
+    const backInst = new THREE.InstancedMesh(backBoxGeo, backBoxMat, backTransforms.length);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    backTransforms.forEach(([bx, by, bz, sx, sy, sz, hex], i) => {
+      dummy.position.set(bx, by, bz);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      backInst.setMatrixAt(i, dummy.matrix);
+      color.setHex(hex);
+      backInst.setColorAt(i, color);
+    });
+    backInst.instanceMatrix.needsUpdate = true;
+    if (backInst.instanceColor) backInst.instanceColor.needsUpdate = true;
+    this.scene.add(backInst);
+
+    // Flying Goods Anomaly Group in Aisle 2
+    this.flyingGoodsGroup = new THREE.Group();
+    this.flyingGoodsGroup.position.set(2.85, 1.55, 0.4);
+    const f1 = spawnProp('item_cup_noodles');
+    f1.position.set(-0.22, 0.1, -0.2);
+    const f2 = spawnProp('item_snack_chips');
+    f2.position.set(0.2, -0.1, 0.18);
+    const f3 = spawnProp('item_canned_coffee');
+    f3.position.set(0, 0.24, 0.05);
+    this.flyingGoodsGroup.add(f1, f2, f3);
+    this.flyingGoodsGroup.visible = false;
+    this.scene.add(this.flyingGoodsGroup);
+    this.registerInteractable({
+      id: 'flying_goods',
+      object: this.flyingGoodsGroup,
+      range: 3.1,
+      kind: 'flying_goods',
+    });
+
+    // Pickable 3D Hero Items ($5.00 each)
+    this.createPickableItem('item_snack', 'v2.items.snackChips', 'NWM-001', 5.0, new THREE.Vector3(0.96, 1.26, 2.1), 'item_snack_chips');
+    this.createPickableItem('item_tea', 'v2.items.teaCarton', 'NWM-104', 5.0, new THREE.Vector3(-1.35, 1.26, 1.5), 'item_tea_carton');
+    this.createPickableItem('item_bread', 'v2.items.milkBread', 'NWM-108', 5.0, new THREE.Vector3(-1.35, 1.26, 0.3), 'item_milk_bread');
+    this.createPickableItem('item_rice', 'v2.items.riceSack', 'NWM-112', 5.0, new THREE.Vector3(-1.35, 0.38, -0.9), 'item_rice_sack');
+    this.createPickableItem('item_noodles', 'v2.items.cupNoodles', 'NWM-203', 5.0, new THREE.Vector3(0.96, 1.26, 1.1), 'item_cup_noodles');
+    this.createPickableItem('item_coffee', 'v2.items.cannedCoffee', 'NWM-209', 5.0, new THREE.Vector3(1.84, 1.26, 0.5), 'item_canned_coffee');
+    this.createPickableItem('item_water', 'v2.items.waterBottle', 'NWM-301', 5.0, new THREE.Vector3(4.15, 1.26, 0.9), 'item_water_bottle');
+    this.createPickableItem('item_juice_1', 'v2.items.juiceBox', 'NWM-401', 5.0, new THREE.Vector3(4.15, 1.26, 1.7), 'item_juice_box');
+    this.createPickableItem('item_juice_2', 'items.juiceUnknown', null, 0.0, new THREE.Vector3(4.15, 1.26, 1.3), 'item_juice_box');
+
+    // V3 Retractable Belt Stanchion Post replacing plain yellow board at x = -1.25, z = 2.72!
+    const stanchionGroup = new THREE.Group();
+    stanchionGroup.position.set(-1.25, 0, 2.72);
+
+    const darkSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x232d35,
+      roughness: 0.34,
+      metalness: 0.3,
+    });
+    const cassetteMat = new THREE.MeshStandardMaterial({
+      color: 0x141a1f,
+      roughness: 0.42,
+      metalness: 0.22,
+    });
+
+    const stBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.185, 0.032, 20), darkSteelMat);
+    stBase.position.y = 0.016;
+    const stCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.068, 0.04, 14), darkSteelMat);
+    stCollar.position.y = 0.042;
+    const stPost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 16), darkSteelMat);
+    stPost.position.y = 0.46;
+    const stCassette = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.115, 16), cassetteMat);
+    stCassette.position.y = 0.885;
+    const stCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.044, 0.044, 0.014, 16),
+      new THREE.MeshStandardMaterial({ color: 0x9aa8b0, roughness: 0.28, metalness: 0.32 })
+    );
+    stCap.position.y = 0.945;
+    stanchionGroup.add(stBase, stCollar, stPost, stCassette, stCap);
+
+    // Retractable hazard-striped cassette strap (origin anchored at +X slot of cassette!)
+    const beltGeo = new THREE.BoxGeometry(1.0, 0.066, 0.014);
+    beltGeo.translate(0.5, 0, 0);
+    this.aisleGateMesh = new THREE.Mesh(
+      beltGeo,
+      new THREE.MeshStandardMaterial({
+        map: createHazardBeltTexture(),
+        roughness: 0.58,
+      })
+    );
+    this.aisleGateMesh.position.set(0.038, 0.885, 0);
+    this.aisleGateMesh.scale.set(0.09, 1, 1); // Retracted short pull-tab when open!
+    stanchionGroup.add(this.aisleGateMesh);
+
+    this.aisleBeltBuckle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.024, 0.078, 0.024),
+      cassetteMat
+    );
+    this.aisleBeltBuckle.position.set(0.038 + 0.09, 0.885, 0);
+    stanchionGroup.add(this.aisleBeltBuckle);
+
+    this.scene.add(stanchionGroup);
+
+    // Slim companion belt receiver clip mounted on Aisle 2 front corner (x = 0.86, z = 2.72)
+    const receiverClip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.045), cassetteMat);
+    receiverClip.position.set(0.87, 0.885, 2.72);
+    this.scene.add(receiverClip);
+
+    this.aisleGateCollider = this.addCollider(-1.2, 0.8, 2.55, 2.85, 'aisle_gate');
+    this.aisleGateCollider.active = false;
+    this.registerInteractable({ id: 'aisle_gate', object: stanchionGroup, range: 2.8, kind: 'aisle_gate' });
+  }
+
+  private createPickableItem(
+    id: string,
+    nameKey: string,
+    barcode: string | null,
+    price: number,
+    pos: THREE.Vector3,
+    propId: PropId
+  ): void {
+    const mesh = spawnProp(propId, { castShadow: true });
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+
+    const item: PickableItem = {
+      id,
+      nameKey,
+      barcode,
+      price,
+      mesh,
+      homePos: pos.clone(),
+      scanned: false,
+      held: false,
+    };
+    this.items.set(id, item);
+    this.registerInteractable({ id, object: mesh, range: 2.9, kind: 'item' });
+  }
+
+  private buildColdMicrowaveZone(): void {
+    // Commercial 3-Door Glass Chillers (.glb) rotated to face -X along East wall
+    const chiller1 = spawnProp('prop_glass_chiller');
+    chiller1.position.set(8.3, 0, -1.9);
+    chiller1.rotation.y = -Math.PI / 2;
+    this.scene.add(chiller1);
+
+    const chiller2 = spawnProp('prop_glass_chiller');
+    chiller2.position.set(8.3, 0, 1.35);
+    chiller2.rotation.y = -Math.PI / 2;
+    this.scene.add(chiller2);
+
+    // Populate BOTH glass chillers with visible rows of chilled bottles, cans & cartons on all 4 wire shelves!
+    this.populateGlassChillers([-1.9, 1.35]);
+
+    const coldGlow = new THREE.PointLight(0x6de3f2, 6.5, 5.5, 1.5);
+    coldGlow.position.set(7.5, 1.9, -0.3);
+    this.scene.add(coldGlow);
+
+    this.addCollider(7.65, 8.95, -3.55, 3.0, 'fridge_bank');
+
+    // Interactive Knocking Fridge Door target (Rule 06)
+    this.fridgeDoorPivot = new THREE.Group();
+    this.fridgeDoorPivot.position.set(7.72, 1.25, -1.6);
+    const doorHit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 1.9, 1.05),
+      new THREE.MeshStandardMaterial({ color: 0x8fd6e6, transparent: true, opacity: 0.1, roughness: 0.1 })
+    );
+    doorHit.position.set(0, 0, 0.52);
+    this.fridgeDoorPivot.add(doorHit);
+    this.scene.add(this.fridgeDoorPivot);
+    this.registerInteractable({ id: 'fridge_door', object: this.fridgeDoorPivot, range: 2.9, kind: 'fridge_door' });
+
+    this.fridgeFingers = new THREE.Group();
+    this.fridgeFingers.position.set(7.7, 1.25, -0.58);
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.03, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0xcfd6d8, roughness: 0.7 })
+      );
+      f.position.set(-0.04, 0.08 - i * 0.055, 0);
+      this.fridgeFingers.add(f);
+    }
+    this.fridgeFingers.visible = false;
+    this.scene.add(this.fridgeFingers);
+
+    // Scare 2 Reflection Ghost
+    this.reflectionGhost = new THREE.Group();
+    this.reflectionGhost.position.set(7.85, 0, 1.1);
+    const coat = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.34, 1.35, 10),
+      new THREE.MeshStandardMaterial({ color: 0x9e1c24, emissive: 0x3b080c, transparent: true, opacity: 0.75 })
+    );
+    coat.position.y = 0.75;
+    this.reflectionGhost.add(coat);
+    this.reflectionGhost.visible = false;
+    this.scene.add(this.reflectionGhost);
+
+    // Microwave Station (.glb + live digital timer + condiment/napkin dispenser beside it)
+    const table = new THREE.Mesh(
+      new THREE.BoxGeometry(1.0, 0.98, 1.3),
+      new THREE.MeshStandardMaterial({ color: 0x26353c, roughness: 0.55 })
+    );
+    table.position.set(8.25, 0.49, 4.0);
+    this.scene.add(table);
+    this.addCollider(7.65, 8.95, 3.3, 4.7, 'microwave_table');
+
+    const microGroup = spawnProp('prop_microwave_oven');
+    microGroup.position.set(8.2, 0.98, 4.0);
+    microGroup.rotation.y = -Math.PI / 2;
+    this.microwaveLed = new THREE.MeshStandardMaterial({
+      color: 0x4cff88,
+      emissive: 0x22aa55,
+      emissiveIntensity: 1.4,
+    });
+    this.microwaveScreenSurface = createDynamicScreenSurface(128, 64);
+    const mwScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.16, 0.08),
+      new THREE.MeshStandardMaterial({
+        map: this.microwaveScreenSurface.texture,
+        emissiveMap: this.microwaveScreenSurface.texture,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.9,
+      })
+    );
+    mwScreen.position.set(0.2, 0.28, 0.24);
+    microGroup.add(mwScreen);
+    this.scene.add(microGroup);
+    this.updateMicrowaveDisplay('00:00');
+    this.registerInteractable({ id: 'microwave', object: microGroup, range: 3.0, kind: 'microwave' });
+  }
+
+  private populateGlassChillers(zCenters: number[]): void {
+    // Wire shelves inside prop_glass_chiller sit at Y = 0.575, 0.975, 1.375, 1.775, X = 8.05..8.45
+    const canGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.145, 10);
+    const canMat = new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.26 });
+    const cartonGeo = new THREE.BoxGeometry(0.082, 0.19, 0.082);
+    const cartonMat = new THREE.MeshStandardMaterial({
+      map: createProductBoxAtlasTexture(),
+      roughness: 0.4,
+      metalness: 0.05,
+    });
+
+    const canList: [number, number, number, number][] = [];
+    const cartonList: [number, number, number, number][] = [];
+    const drinkColors = [0x2ec4e6, 0x3eb868, 0xf29c2b, 0xd93838, 0x62422e, 0xe8eff2, 0x2864c9];
+
+    for (const zc of zCenters) {
+      // Hero .glb drink props on eye-level shelf (Y = 1.375) for close-up crispness
+      const heroProps: PropId[] = [
+        'item_water_bottle',
+        'item_canned_coffee',
+        'item_tea_carton',
+        'item_juice_box',
+      ];
+      for (let h = 0; h < 8; h++) {
+        const hp = spawnProp(heroProps[h % heroProps.length]);
+        hp.position.set(8.06, 1.375, zc - 1.22 + h * 0.35);
+        hp.rotation.y = -Math.PI / 2;
+        this.scene.add(hp);
+      }
+
+      // Instanced cans/bottles (shelves Y = 0.975 & 1.775) and cartons (shelf Y = 0.575)
+      for (let i = 0; i < 18; i++) {
+        const dz = zc - 1.3 + i * 0.152;
+        const c1 = drinkColors[i % drinkColors.length];
+        const c2 = drinkColors[(i + 3) % drinkColors.length];
+        canList.push([8.08, 0.975 + 0.073, dz, c1]);
+        canList.push([8.24, 0.975 + 0.073, dz, c1]);
+        canList.push([8.08, 1.775 + 0.073, dz, c2]);
+        cartonList.push([8.10, 0.575 + 0.095, dz, drinkColors[(i + 1) % drinkColors.length]]);
+        cartonList.push([8.26, 1.375 + 0.095, dz, drinkColors[(i + 4) % drinkColors.length]]);
+      }
+    }
+
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+
+    const canInst = new THREE.InstancedMesh(canGeo, canMat, canList.length);
+    canList.forEach(([x, y, z, hex], idx) => {
+      dummy.position.set(x, y, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      canInst.setMatrixAt(idx, dummy.matrix);
+      col.setHex(hex);
+      canInst.setColorAt(idx, col);
+    });
+    canInst.instanceMatrix.needsUpdate = true;
+    if (canInst.instanceColor) canInst.instanceColor.needsUpdate = true;
+    this.scene.add(canInst);
+
+    const cartonInst = new THREE.InstancedMesh(cartonGeo, cartonMat, cartonList.length);
+    cartonList.forEach(([x, y, z, hex], idx) => {
+      dummy.position.set(x, y, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      cartonInst.setMatrixAt(idx, dummy.matrix);
+      col.setHex(hex);
+      cartonInst.setColorAt(idx, col);
+    });
+    cartonInst.instanceMatrix.needsUpdate = true;
+    if (cartonInst.instanceColor) cartonInst.instanceColor.needsUpdate = true;
+    this.scene.add(cartonInst);
+  }
+
+  private buildStockRoom(): void {
+    // Hinged Staff Door
+    this.staffDoorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.65, 2.55, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x55483e, roughness: 0.75 })
+    );
+    this.staffDoorMesh.position.set(-3.32, 1.275, -5.55);
+    this.staffDoorMesh.rotation.y = Math.PI / 2;
+    this.scene.add(this.staffDoorMesh);
+    this.staffDoorCollider = this.addCollider(-3.35, -1.65, -4.95, -4.65, 'staff_door');
+    this.staffDoorCollider.active = false;
+    this.registerInteractable({ id: 'staff_door', object: this.staffDoorMesh, range: 3.1, kind: 'staff_door' });
+
+    const sw = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.22, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0xe6e4da, emissive: 0x557766, emissiveIntensity: 0.4 })
+    );
+    sw.position.set(-1.35, 1.4, -4.62);
+    this.scene.add(sw);
+    this.registerInteractable({ id: 'stock_light_switch', object: sw, range: 2.8, kind: 'stock_light_switch' });
+
+    // Bolted Industrial Warehouse Rack (.glb) + Pickable Corrugated Restock Crates (.glb)
+    const rack = spawnProp('prop_warehouse_rack');
+    rack.position.set(-7.6, 0, -6.5);
+    rack.rotation.y = Math.PI / 2;
+    this.scene.add(rack);
+    this.addCollider(-8.2, -7.0, -7.45, -5.55);
+
+    const crate1 = spawnProp('prop_cardboard_crate');
+    crate1.position.set(-7.55, 0.78, -6.8);
+    this.scene.add(crate1);
+    const crate2 = spawnProp('prop_cardboard_crate');
+    crate2.position.set(-7.55, 0.78, -6.15);
+    this.scene.add(crate2);
+    this.registerInteractable({ id: 'restock_crate', object: crate2, range: 3.0, kind: 'restock_crate' });
+
+    // Printed Delivery Manifest Clipboard
+    const manifest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.03, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0xeee8d5 })
+    );
+    manifest.position.set(-7.35, 1.48, -6.45);
+    this.scene.add(manifest);
+    this.registerInteractable({ id: 'delivery_manifest', object: manifest, range: 3.0, kind: 'delivery_manifest' });
+
+    // Cursed Unlisted Parcel ("THE NEXT MANAGER" .glb)
+    this.unlistedBoxMesh = spawnProp('prop_cursed_parcel');
+    this.unlistedBoxMesh.position.set(-6.15, 0, -6.4);
+    this.scene.add(this.unlistedBoxMesh);
+    this.registerInteractable({ id: 'unlisted_package', object: this.unlistedBoxMesh, range: 2.9, kind: 'unlisted_package' });
+
+    // Quarantine Cage
+    const cage = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 1.5, 1.4),
+      new THREE.MeshStandardMaterial({ color: 0xc29e40, wireframe: true })
+    );
+    cage.position.set(-7.6, 0.75, -9.4);
+    this.scene.add(cage);
+    this.registerInteractable({ id: 'quarantine_cage', object: cage, range: 3.0, kind: 'quarantine_cage' });
+
+    // Mop & Bucket
+    const mopGroup = new THREE.Group();
+    mopGroup.position.set(-4.3, 0, -6.2);
+    const bucket = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.18, 0.36, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd4b63c, roughness: 0.48 })
+    );
+    bucket.position.y = 0.18;
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 1.45, 8),
+      new THREE.MeshStandardMaterial({ color: 0xb0a899 })
+    );
+    pole.position.set(0.05, 0.78, 0);
+    pole.rotation.z = -0.14;
+    mopGroup.add(bucket, pole);
+    this.scene.add(mopGroup);
+    this.registerInteractable({ id: 'mop_bucket', object: mopGroup, range: 2.9, kind: 'mop_bucket' });
+
+    // Stainless Steel Utility Sink (.glb)
+    const sink = spawnProp('prop_utility_sink');
+    sink.position.set(-1.1, 0, -10.1);
+    this.scene.add(sink);
+    this.addCollider(-1.6, -0.6, -10.5, -9.7);
+    this.registerInteractable({ id: 'staff_sink', object: sink, range: 2.9, kind: 'staff_sink' });
+
+    // Vented Steel Staff Locker (.glb) + Scratched Staff Photo
+    const locker = spawnProp('prop_staff_locker');
+    locker.position.set(-4.2, 0, -10.45);
+    this.scene.add(locker);
+    this.addCollider(-4.75, -3.65, -10.85, -10.1);
+
+    const photo = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.46),
+      new THREE.MeshStandardMaterial({ map: createStaffPhotoTexture(), roughness: 0.5 })
+    );
+    photo.position.set(-4.2, 1.48, -10.14);
+    this.scene.add(photo);
+    this.registerInteractable({ id: 'staff_photo', object: photo, range: 2.9, kind: 'staff_photo' });
+
+    // Wet Footprints Trail
+    this.footprintsGroup = new THREE.Group();
+    const fpMat = new THREE.MeshBasicMaterial({
+      map: createFootprintTexture(),
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 6; i++) {
+      const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), fpMat);
+      decal.rotation.x = -Math.PI / 2;
+      decal.position.set(-2.5, 0.015, -3.8 + i * 0.9);
+      this.footprintsGroup.add(decal);
+    }
+    this.footprintsGroup.visible = false;
+    this.scene.add(this.footprintsGroup);
+    this.registerInteractable({ id: 'wet_footprints', object: this.footprintsGroup, range: 3.4, kind: 'wet_footprints' });
+  }
+
+  private buildSecurityNook(): void {
+    const desk = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.9, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0x26333c, roughness: 0.65 })
+    );
+    desk.position.set(5.4, 0.45, -9.9);
+    this.scene.add(desk);
+    this.addCollider(4.0, 6.8, -10.45, -9.4);
+
+    // 3 Sculpted Security CRT Monitors (.glb) - center monitor mirrors live CCTV feed!
+    const cctvGroup = new THREE.Group();
+    cctvGroup.position.set(5.4, 0.9, -9.9);
+    for (let i = -1; i <= 1; i++) {
+      const crt = spawnProp('prop_cctv_crt');
+      crt.position.set(i * 0.72, 0, 0);
+      if (i === 0) {
+        const secScreen = this.createCurvedCrtScreenMesh(0.404, 0.244);
+        secScreen.position.set(0, 0.288, 0.194);
+        crt.add(secScreen);
+      }
+      cctvGroup.add(crt);
+    }
+    this.scene.add(cctvGroup);
+    this.registerInteractable({ id: 'cctv_desk', object: cctvGroup, range: 3.2, kind: 'cctv_desk' });
+
+    const fuse = new THREE.Mesh(
+      new THREE.BoxGeometry(0.58, 0.78, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0x455259, emissive: 0x552218, emissiveIntensity: 0.4 })
+    );
+    fuse.position.set(8.75, 1.5, -7.8);
+    fuse.rotation.y = -Math.PI / 2;
+    this.scene.add(fuse);
+    this.registerInteractable({ id: 'fuse_breaker', object: fuse, range: 2.9, kind: 'fuse_breaker' });
+
+    const sensor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 0.34, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x293b44, emissive: 0x227788, emissiveIntensity: 0.8 })
+    );
+    sensor.position.set(1.25, 1.45, -7.5);
+    sensor.rotation.y = Math.PI / 2;
+    this.scene.add(sensor);
+    this.registerInteractable({ id: 'entrance_sensor', object: sensor, range: 2.9, kind: 'entrance_sensor' });
+  }
+
+  // =========================================================================
+  // V3 WET RAINY MIDNIGHT STREET EXTERIOR DIORAMA & 3D RAIN STREAKS
+  // =========================================================================
+  private buildMidnightStreetDiorama(): void {
+    const sidewalkTex = createWetSidewalkTexture();
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+      map: sidewalkTex,
+      roughness: 0.28,
+      metalness: 0.14,
+    });
+    const curbMat = new THREE.MeshStandardMaterial({
+      color: 0x394650,
+      roughness: 0.42,
+      metalness: 0.12,
+    });
+
+    // 1. Near Wet Concrete Sidewalk (z = 10.65..13.35, top Y = 0.012 so outside NPC stands flush!)
+    const nearSidewalk = new THREE.Mesh(new THREE.BoxGeometry(44, 0.12, 2.75), sidewalkMat);
+    nearSidewalk.position.set(0, -0.048, 12.02);
+    nearSidewalk.receiveShadow = true;
+    this.scene.add(nearSidewalk);
+
+    const nearCurb = new THREE.Mesh(new THREE.BoxGeometry(44, 0.12, 0.22), curbMat);
+    nearCurb.position.set(0, -0.03, 13.38);
+    this.scene.add(nearCurb);
+
+    // Exterior Storefront Props on Near Sidewalk: Trash Bin, Wet Umbrella Stand & Ice Freezer Box
+    this.buildNearSidewalkProps();
+
+    // 2. Wet Dark Reflective 2-Lane Asphalt Road (z = 13.4..22.5, x = -22..22, Y = -0.09)
+    const roadTex = createWetAsphaltRoadTexture();
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: roadTex,
+      roughness: 0.14,
+      metalness: 0.22,
+    });
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(44, 9.2), roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, -0.09, 17.95);
+    road.receiveShadow = true;
+    this.scene.add(road);
+
+    // Shimmering Neon & Taillight Reflection Planes on the Wet Asphalt
+    const addRoadGlow = (
+      gx: number,
+      gz: number,
+      gw: number,
+      gd: number,
+      rgb: string,
+      opacity: number
+    ) => {
+      const m = new THREE.MeshBasicMaterial({
+        map: createWetPuddleTexture(rgb),
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(gw, gd), m);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(gx, -0.082, gz);
+      this.scene.add(plane);
+      this.neonRoadReflections.push(m);
+    };
+    addRoadGlow(0, 15.1, 10.5, 4.2, '72, 226, 245', 0.24);
+    addRoadGlow(0, 16.4, 7.2, 2.8, '255, 88, 96', 0.16);
+    addRoadGlow(-9.2, 14.9, 5.2, 3.8, '255, 186, 92', 0.2);
+    addRoadGlow(1.5, 20.6, 5.4, 4.0, '165, 230, 255', 0.19);
+    addRoadGlow(10.8, 20.6, 5.2, 3.8, '255, 186, 92', 0.19);
+
+    // Wet Sidewalk Puddle Decals
+    const swPuddleMat = new THREE.MeshStandardMaterial({
+      map: createWetPuddleTexture('110, 212, 236'),
+      transparent: true,
+      opacity: 0.44,
+      roughness: 0.04,
+      metalness: 0.32,
+      depthWrite: false,
+    });
+    for (const [px, pz, pw, pd] of [
+      [-4.2, 12.35, 2.2, 1.1],
+      [3.4, 12.45, 2.5, 1.2],
+      [-0.6, 12.85, 1.6, 0.85],
+    ] as [number, number, number, number][]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), swPuddleMat);
+      p.rotation.x = -Math.PI / 2;
+      p.position.set(px, 0.016, pz);
+      this.scene.add(p);
+    }
+
+    // 3. Far Sidewalk + Raised Curb (z = 22.55..27.5)
+    const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(44, 0.16, 5.2), sidewalkMat);
+    farSidewalk.position.set(0, -0.02, 25.15);
+    this.scene.add(farSidewalk);
+
+    const farCurb = new THREE.Mesh(new THREE.BoxGeometry(44, 0.15, 0.24), curbMat);
+    farCurb.position.set(0, -0.015, 22.56);
+    this.scene.add(farCurb);
+
+    // 4. Three Curved-Arm Streetlamps + Soft Volumetric Light Cones + Real PointLights
+    this.buildStreetlamp(-9.5, 13.3, 0, 0xffb85c, 13);
+    this.buildStreetlamp(1.5, 22.6, Math.PI, 0xa8ecff, 14);
+    this.buildStreetlamp(11.0, 22.6, Math.PI, 0xffbe68, 12);
+
+    // 5. Across-the-Street Covered Bus Stop Shelter, 2 Parked Sedans, Buildings & Swaying Storm Trees
+    this.buildBusStopShelter(-4.8, 0.06, 23.45);
+    this.buildParkedSedan(-7.6, -0.09, 20.95, 0, 0x182636);
+    this.buildParkedSedan(6.8, -0.09, 20.95, Math.PI, 0x262e36);
+    addRoadGlow(-9.6, 20.95, 2.6, 1.4, '255, 42, 42', 0.28);
+    addRoadGlow(8.8, 20.95, 2.6, 1.4, '255, 42, 42', 0.28);
+
+    this.buildDistantBuildings();
+    this.buildLightningWatcherAndStormSky();
+
+    for (const [tx, tz, scale] of [
+      [-13.4, 23.5, 1.05],
+      [-1.1, 23.8, 0.92],
+      [4.6, 23.6, 1.0],
+      [14.2, 23.4, 1.12],
+    ] as [number, number, number][]) {
+      this.buildStormTree(tx, 0.05, tz, scale);
+    }
+  }
+
+  private buildNearSidewalkProps(): void {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a3942, roughness: 0.42, metalness: 0.28 });
+
+    // Exterior Domed Trash Bin at (-3.6, 0.012, 11.35)
+    const binGroup = new THREE.Group();
+    binGroup.position.set(-3.6, 0.012, 11.35);
+    const binBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.22, 0.72, 16),
+      new THREE.MeshStandardMaterial({ color: 0x1d4238, roughness: 0.52, metalness: 0.18 })
+    );
+    binBody.position.y = 0.36;
+    const binHood = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 0.22, 16), steelMat);
+    binHood.position.y = 0.84;
+    binGroup.add(binBody, binHood);
+    this.scene.add(binGroup);
+
+    // Wet Metal Umbrella Stand + 3 Folded Umbrellas at (2.45, 0.012, 11.22)
+    const umbGroup = new THREE.Group();
+    umbGroup.position.set(2.45, 0.012, 11.22);
+    const standFrame = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.54, 0.24), steelMat);
+    standFrame.position.y = 0.27;
+    umbGroup.add(standFrame);
+
+    const umbColors = [0xd93b3b, 0x2b8ec9, 0xd8eff5];
+    for (let i = 0; i < 3; i++) {
+      const uShaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.032, 0.74, 8),
+        new THREE.MeshStandardMaterial({ color: umbColors[i], roughness: 0.35 })
+      );
+      uShaft.position.set(-0.11 + i * 0.11, 0.44, 0);
+      uShaft.rotation.z = (i - 1) * 0.09;
+      umbGroup.add(uShaft);
+    }
+    this.scene.add(umbGroup);
+
+    // Outdoor Ice Merchandiser Freezer Box at (5.6, 0.012, 11.35)
+    const iceGroup = new THREE.Group();
+    iceGroup.position.set(5.6, 0.012, 11.35);
+    const chest = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 1.05, 0.78),
+      new THREE.MeshStandardMaterial({ color: 0xdce6ea, roughness: 0.44, metalness: 0.12 })
+    );
+    chest.position.y = 0.525;
+    const iceSignTex = createHeaderBannerTexture('ICE · BAGGED ICE', 'OPEN 24 HOURS', '#104e78', '#8cecff');
+    const iceDecal = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.28, 0.34),
+      new THREE.MeshStandardMaterial({
+        map: iceSignTex,
+        emissiveMap: iceSignTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.45,
+      })
+    );
+    iceDecal.position.set(0, 0.62, 0.395);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.74), steelMat);
+    lid.position.set(0, 1.07, 0);
+    iceGroup.add(chest, iceDecal, lid);
+    this.scene.add(iceGroup);
+
+    // Two weathered wet grey-ochre concrete parking wheel-stops (curb stops) on asphalt edge
+    const wetConcreteMat = new THREE.MeshStandardMaterial({
+      color: 0x555a5c,
+      emissive: 0x000000,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const wornOchreStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x8b793e,
+      emissive: 0x000000,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const rebarPinMat = new THREE.MeshStandardMaterial({
+      color: 0x282c30,
+      emissive: 0x000000,
+      roughness: 0.76,
+      metalness: 0.18,
+    });
+
+    for (const stopX of [-1.95, 1.95]) {
+      const curbStop = new THREE.Group();
+      curbStop.position.set(stopX, -0.025, 13.85);
+
+      const blockBase = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.13, 0.22), wetConcreteMat);
+      const chamferCap = new THREE.Mesh(new THREE.BoxGeometry(1.49, 0.026, 0.15), wetConcreteMat);
+      chamferCap.position.y = 0.074;
+      curbStop.add(blockBase, chamferCap);
+
+      for (const stripeX of [-0.46, 0, 0.46]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.134, 0.226), wornOchreStripeMat);
+        stripe.position.x = stripeX;
+        const capStripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.028, 0.156), wornOchreStripeMat);
+        capStripe.position.set(stripeX, 0.074, 0);
+        curbStop.add(stripe, capStripe);
+      }
+
+      for (const pinX of [-0.52, 0.52]) {
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.158, 8), rebarPinMat);
+        pin.position.set(pinX, 0.012, 0);
+        curbStop.add(pin);
+      }
+
+      this.scene.add(curbStop);
+    }
+  }
+
+  private buildStreetlamp(
+    x: number,
+    z: number,
+    ry: number,
+    lightHex: number,
+    intensity: number
+  ): void {
+    const grp = new THREE.Group();
+    grp.position.set(x, 0, z);
+    grp.rotation.y = ry;
+
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x1d2830, roughness: 0.45, metalness: 0.3 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.45, 10), poleMat);
+    base.position.y = 0.225;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 4.4, 10), poleMat);
+    shaft.position.y = 2.4;
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 1.35), poleMat);
+    arm.position.set(0, 4.55, 0.58);
+    arm.rotation.x = -0.14;
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.48), poleMat);
+    head.position.set(0, 4.62, 1.25);
+
+    const bulb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.04, 0.36),
+      new THREE.MeshStandardMaterial({
+        color: lightHex,
+        emissive: lightHex,
+        emissiveIntensity: 2.2,
+      })
+    );
+    bulb.position.set(0, 4.56, 1.25);
+
+    // Soft Fresnel + vertical-fade ShaderMaterial volumetric mist cone (ZERO hard triangle or bottom edges!)
+    const coneMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(lightHex) },
+        uIntensity: { value: 0.16 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPosition;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPosition = -mvPos.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uIntensity;
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPosition;
+        void main() {
+          float bottomSoft = smoothstep(0.0, 0.22, vUv.y);
+          float topSoft = smoothstep(1.0, 0.85, vUv.y);
+          float vertProfile = bottomSoft * topSoft * (0.28 + 0.72 * pow(vUv.y, 1.15));
+          float ndv = abs(dot(normalize(vNormalView), normalize(vViewPosition)));
+          float edgeFresnel = pow(ndv, 2.45);
+          float alpha = vertProfile * edgeFresnel * uIntensity;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const cone = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 2.55, 4.5, 28, 4, true),
+      coneMat
+    );
+    cone.position.set(0, 2.28, 1.25);
+
+    // Soft radial ground glow puddle disc pooling onto the wet road right below the lamp head
+    const groundPool = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 5.6),
+      new THREE.MeshBasicMaterial({
+        map: createWetPuddleTexture('255, 255, 255'),
+        color: lightHex,
+        transparent: true,
+        opacity: 0.26,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    groundPool.rotation.x = -Math.PI / 2;
+    groundPool.position.set(0, -0.078, 1.25);
+
+    const ptLight = new THREE.PointLight(lightHex, intensity, 17, 1.55);
+    ptLight.position.set(0, 4.35, 1.25);
+
+    grp.add(base, shaft, arm, head, bulb, cone, groundPool, ptLight);
+    this.scene.add(grp);
+  }
+
+  private buildBusStopShelter(x: number, y: number, z: number): void {
+    const grp = new THREE.Group();
+    grp.position.set(x, y, z);
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1b2730, roughness: 0.44, metalness: 0.28 });
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.1, 1.45), frameMat);
+    roof.position.set(0, 2.35, 0);
+    roof.rotation.x = -0.05;
+    grp.add(roof);
+
+    for (const px of [-1.58, 1.58]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.35, 0.08), frameMat);
+      post.position.set(px, 1.175, 0.52);
+      grp.add(post);
+    }
+
+    const smokedGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(3.1, 1.95, 0.04),
+      new THREE.MeshStandardMaterial({
+        color: 0x3b6475,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.14,
+        metalness: 0.2,
+      })
+    );
+    smokedGlass.position.set(0, 1.22, 0.52);
+    grp.add(smokedGlass);
+
+    const bench = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.07, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x4b3a2c, roughness: 0.7 })
+    );
+    bench.position.set(-0.35, 0.48, 0.26);
+    grp.add(bench);
+
+    // Dim backlit route map lightbox on right side of shelter
+    const routeTex = createHeaderBannerTexture('NIGHT BUS 44', 'LAST DEPARTURE 00:15', '#0c1c26', '#72e0eb');
+    const routeBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.82, 1.28, 0.1),
+      new THREE.MeshStandardMaterial({
+        map: routeTex,
+        emissiveMap: routeTex,
+        emissive: 0x8be8f5,
+        emissiveIntensity: 0.65,
+        roughness: 0.25,
+      })
+    );
+    routeBoard.position.set(1.12, 1.25, 0.1);
+    grp.add(routeBoard);
+
+    this.scene.add(grp);
+  }
+
+  private buildParkedSedan(x: number, y: number, z: number, ry: number, bodyHex: number): void {
+    const car = new THREE.Group();
+    car.position.set(x, y, z);
+    car.rotation.y = ry;
+
+    const paintMat = new THREE.MeshStandardMaterial({
+      color: bodyHex,
+      roughness: 0.22,
+      metalness: 0.28,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1620,
+      roughness: 0.1,
+      metalness: 0.25,
+    });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0d1013, roughness: 0.85 });
+
+    // Lower sedan chassis
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(4.15, 0.62, 1.76), paintMat);
+    lower.position.y = 0.52;
+    car.add(lower);
+
+    // Cabin greenhouse + dark windows
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.54, 1.52), paintMat);
+    cabin.position.set(-0.15, 1.06, 0);
+    const winBand = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.4, 1.55), glassMat);
+    winBand.position.set(-0.15, 1.04, 0);
+    car.add(cabin, winBand);
+
+    // 4 wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 14);
+    wheelGeo.rotateX(Math.PI / 2);
+    for (const [wx, wz] of [
+      [-1.28, 0.84],
+      [1.28, 0.84],
+      [-1.28, -0.84],
+      [1.28, -0.84],
+    ] as [number, number][]) {
+      const w = new THREE.Mesh(wheelGeo, tireMat);
+      w.position.set(wx, 0.32, wz);
+      car.add(w);
+    }
+
+    // Dim glowing red taillights (-X) & warm amber parking lights (+X)
+    const tailMat = new THREE.MeshStandardMaterial({
+      color: 0xff2e2e,
+      emissive: 0xff1e1e,
+      emissiveIntensity: 1.8,
+    });
+    const parkMat = new THREE.MeshStandardMaterial({
+      color: 0xffb340,
+      emissive: 0xff9918,
+      emissiveIntensity: 1.35,
+    });
+    for (const lz of [-0.62, 0.62]) {
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.34), tailMat);
+      tail.position.set(-2.08, 0.62, lz);
+      const park = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.3), parkMat);
+      park.position.set(2.08, 0.58, lz);
+      car.add(tail, park);
+    }
+
+    this.scene.add(car);
+  }
+
+  private buildDistantBuildings(): void {
+    const specs: [number, number, number, number, number][] = [
+      [-15.8, 10.5, 27.2, 7.6, 3.6],
+      [-7.8, 12.8, 27.6, 7.8, 3.8],
+      [0.4, 9.6, 27.4, 7.6, 3.6],
+      [8.6, 13.4, 27.8, 8.0, 3.8],
+      [16.8, 10.8, 27.2, 7.6, 3.6],
+    ];
+    specs.forEach(([bx, bh, bz, bw, bd], idx) => {
+      const tex = createBuildingFacadeTexture(idx + 1);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0x5d8aa0,
+        emissiveIntensity: 0.26,
+        roughness: 0.85,
+      });
+      const bldg = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
+      bldg.position.set(bx, bh * 0.5 - 0.1, bz);
+      this.scene.add(bldg);
+    });
+  }
+
+  private buildLightningWatcherAndStormSky(): void {
+    // Tall motionless hooded raincoat entity across the wet street (-2.3, 0, 21.6), ~2.12m tall
+    this.lightningSilhouette = new THREE.Group();
+    this.lightningSilhouette.position.set(-2.3, -0.06, 21.6);
+
+    const watcherMat = new THREE.MeshStandardMaterial({
+      color: 0x020407,
+      roughness: 0.96,
+      metalness: 0.02,
+    });
+
+    const legGeo = new THREE.CylinderGeometry(0.068, 0.06, 0.48, 8);
+    const legL = new THREE.Mesh(legGeo, watcherMat);
+    legL.position.set(-0.11, 0.24, 0);
+    const legR = new THREE.Mesh(legGeo, watcherMat);
+    legR.position.set(0.11, 0.24, 0);
+
+    const coatBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 1.36, 12), watcherMat);
+    coatBody.position.set(0, 1.04, 0);
+
+    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.24), watcherMat);
+    shoulders.position.set(0, 1.62, 0);
+
+    const armGeo = new THREE.CylinderGeometry(0.062, 0.05, 0.78, 8);
+    const armL = new THREE.Mesh(armGeo, watcherMat);
+    armL.position.set(-0.27, 1.28, 0);
+    armL.rotation.z = 0.08;
+    const armR = new THREE.Mesh(armGeo, watcherMat);
+    armR.position.set(0.27, 1.28, 0);
+    armR.rotation.z = -0.08;
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), watcherMat);
+    head.position.set(0, 1.84, 0.02);
+    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.195, 0.42, 12), watcherMat);
+    hood.position.set(0, 1.98, -0.01);
+
+    this.lightningSilhouette.add(legL, legR, coatBody, shoulders, armL, armR, head, hood);
+    this.scene.add(this.lightningSilhouette);
+
+    // Exterior storm lightning PointLight + distant horizon & street-mist flash backdrops
+    this.lightningLight = new THREE.PointLight(0xd8f0ff, 0, 58, 1.02);
+    this.lightningLight.position.set(-1.5, 11.5, 23.8);
+    this.scene.add(this.lightningLight);
+
+    this.lightningSkyMat = new THREE.MeshBasicMaterial({
+      color: 0xcbeaff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    const skyFlashPlane = new THREE.Mesh(new THREE.PlaneGeometry(66, 26), this.lightningSkyMat);
+    skyFlashPlane.position.set(0, 11.5, 29.5);
+    skyFlashPlane.rotation.y = Math.PI;
+    this.scene.add(skyFlashPlane);
+
+    // Soft radial storm-mist backlight wash at z = 24.5 so the Watcher (-2.3, 0, 21.6) silhouettes starkly
+    this.lightningMistMat = new THREE.MeshBasicMaterial({
+      map: createWetPuddleTexture('210, 238, 255'),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const mistFlashPlane = new THREE.Mesh(new THREE.PlaneGeometry(28, 9.5), this.lightningMistMat);
+    mistFlashPlane.position.set(-1.8, 2.8, 24.5);
+    mistFlashPlane.rotation.y = Math.PI;
+    this.scene.add(mistFlashPlane);
+  }
+
+  private buildStormTree(x: number, y: number, z: number, scale: number): void {
+    const root = new THREE.Group();
+    root.position.set(x, y, z);
+    root.scale.setScalar(scale);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x171d22, roughness: 0.88 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x0e1c20, roughness: 0.78 });
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 2.5, 8), trunkMat);
+    trunk.position.y = 1.25;
+    root.add(trunk);
+
+    const canopy = new THREE.Group();
+    canopy.position.y = 2.4;
+    const puffGeo = new THREE.DodecahedronGeometry(0.95, 1);
+    for (const [px, py, pz, ps] of [
+      [0, 0.75, 0, 1.18],
+      [-0.68, 0.35, 0.25, 0.88],
+      [0.72, 0.42, -0.2, 0.92],
+      [0.12, 1.32, 0.15, 0.82],
+    ] as [number, number, number, number][]) {
+      const puff = new THREE.Mesh(puffGeo, leafMat);
+      puff.position.set(px, py, pz);
+      puff.scale.setScalar(ps);
+      canopy.add(puff);
+    }
+    root.add(canopy);
+    this.scene.add(root);
+    this.stormTreeCanopies.push(canopy);
+  }
+
+  private buildRainVfx(): void {
+    // V3 Fast Diagonal 3D Rain Streaks (THREE.LineSegments)
+    const streakCount = 560;
+    const positions = new Float32Array(streakCount * 6);
+    const slantX = 0.08;
+    const slantZ = 0.02;
+    const streakLen = 0.56;
+
+    for (let i = 0; i < streakCount; i++) {
+      const x = (Math.random() - 0.5) * 40;
+      const y = Math.random() * 7.6;
+      const z = 11.15 + Math.random() * 10.85;
+      const base = i * 6;
+      positions[base] = x + slantX;
+      positions[base + 1] = y + streakLen;
+      positions[base + 2] = z - slantZ;
+      positions[base + 3] = x;
+      positions[base + 4] = y;
+      positions[base + 5] = z;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.rainLines = new THREE.LineSegments(
+      geo,
+      new THREE.LineBasicMaterial({
+        color: 0x9adcf0,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      })
+    );
+    this.rainLines.name = 'exterior_rain_streaks';
+    this.rainLines.frustumCulled = false;
+    this.rainParticles = this.rainLines;
+    this.scene.add(this.rainLines);
+  }
+
+  private setupCctvCameras(): void {
+    // Tactical Kopdes-style 4 cameras:
+    // CAM01: Entrance & Street | CAM02: Rear-Queue angle behind customer facing counter
+    // CAM03: Central Aisles & Cold Chiller | CAM04: Warehouse / Gudang
+    this.cctvCameras.push(
+      { id: 'CAM01', pos: new THREE.Vector3(-4.2, 3.25, 9.8), lookAt: new THREE.Vector3(0.4, 1.2, 11.2) },
+      { id: 'CAM02', pos: new THREE.Vector3(-4.4, 2.75, 1.6), lookAt: new THREE.Vector3(-4.5, 1.25, 5.6) },
+      { id: 'CAM03', pos: new THREE.Vector3(6.2, 3.25, 4.6), lookAt: new THREE.Vector3(4.2, 1.1, -0.8) },
+      { id: 'CAM04', pos: new THREE.Vector3(-6.8, 3.25, -5.3), lookAt: new THREE.Vector3(-2.5, 1.1, -8.5) }
+    );
+  }
+
+  // =========================================================================
+  // VISUAL STATE UPDATERS (V1 + V2 KOPDES + V3 IMMERSION)
+  // =========================================================================
+  public setCounterOrderVisuals(showBasket: boolean, paymentKind: 'none' | 'cash' | 'leaf', baggedRatio = 0): void {
+    this.counterBasketGroup.visible = showBasket;
+    this.cashTrayGroup.visible = paymentKind !== 'none';
+    this.cashNotesMesh.visible = paymentKind === 'cash';
+    this.leafMoneyMesh.visible = paymentKind === 'leaf';
+    const s = 0.72 + baggedRatio * 0.42;
+    this.plasticBagGroup.scale.set(s, s, s);
+  }
+
+  public setShutterClosed(closed: boolean): void {
+    this.targetShutterClosed = closed ? 1 : 0;
+  }
+
+  public setRadioActive(active: boolean): void {
+    this.radioDialLight.intensity = active ? 2.8 : 0;
+  }
+
+  public setFlyingAnomaly(active: boolean): void {
+    this.flyingAnomalyActive = active;
+    this.flyingGoodsGroup.visible = active;
+  }
+
+  public syncShelfStockVisuals(stock: Record<string, number>): void {
+    for (const key of ['aisle1', 'aisle2', 'aisle3']) {
+      const count = stock[key] ?? 4;
+      const list = this.shelfStockVisuals[key] || [];
+      list.forEach((grp, idx) => {
+        grp.visible = idx < count;
+      });
+    }
+  }
+
+  public setFrontDoorOpen(open: boolean): void {
+    this.targetDoorOpen = open ? 1 : 0;
+  }
+
+  public setFrontDoorLocked(locked: boolean): void {
+    this.doorLockLed.color.setHex(locked ? 0xff4444 : 0x55ff99);
+    this.doorLockLed.emissive.setHex(locked ? 0xcc1111 : 0x33dd77);
+    if (locked) this.targetDoorOpen = 0;
+  }
+
+  public setRegisterPowered(on: boolean): void {
+    this.registerLed.color.setHex(on ? 0x55ffaa : 0xff5555);
+    this.registerLed.emissive.setHex(on ? 0x22cc77 : 0xaa2222);
+  }
+
+  public updateRegisterDisplay(line1: string, line2 = ''): void {
+    const key = `${line1}|${line2}`;
+    if (key === this.lastRegisterText || !this.registerScreenSurface) return;
+    this.lastRegisterText = key;
+    const { ctx, texture } = this.registerScreenSurface;
+    ctx.fillStyle = '#071612';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#2dc48d';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, 248, 120);
+    ctx.fillStyle = '#6bffb8';
+    ctx.font = 'bold 44px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(line1.slice(0, 12), 128, 62);
+    ctx.fillStyle = '#a8e6cf';
+    ctx.font = 'bold 22px ui-monospace, monospace';
+    ctx.fillText(line2.slice(0, 18), 128, 102);
+    texture.needsUpdate = true;
+  }
+
+  public setMicrowaveActive(active: boolean): void {
+    this.microwaveActive = active;
+    this.microwaveLed.color.setHex(active ? 0xffbb44 : 0x4cff88);
+    this.microwaveLed.emissive.setHex(active ? 0xdd7711 : 0x22aa55);
+  }
+
+  public updateMicrowaveDisplay(text: string): void {
+    if (text === this.lastMicrowaveText || !this.microwaveScreenSurface) return;
+    this.lastMicrowaveText = text;
+    const { ctx, texture } = this.microwaveScreenSurface;
+    ctx.fillStyle = '#09110e';
+    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = this.microwaveActive ? '#ffbe4f' : '#58f29c';
+    ctx.font = 'bold 34px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 64, 44);
+    texture.needsUpdate = true;
+  }
+
+  public setStockLight(on: boolean): void {
+    this.stockLight.intensity = on ? 6.2 : 0.28;
+  }
+
+  public setAnomalyPresent(active: boolean): void {
+    this.anomalyPresent = active;
+  }
+
+  public triggerLightningFlash(): void {
+    this.lightningTimer = 0;
+  }
+
+  public setStaffDoorLocked(locked: boolean): void {
+    this.staffDoorCollider.active = locked;
+    if (locked) {
+      this.staffDoorMesh.position.set(-2.5, 1.275, -4.8);
+      this.staffDoorMesh.rotation.y = 0;
+    } else {
+      this.staffDoorMesh.position.set(-3.32, 1.275, -5.55);
+      this.staffDoorMesh.rotation.y = Math.PI / 2;
+    }
+  }
+
+  public updateWallClock(text: string, glitch: boolean): void {
+    const key = `${text}|${glitch ? 1 : 0}`;
+    if (key === this.lastClockText || !this.wallClockSurface) return;
+    this.lastClockText = key;
+    const { ctx, texture } = this.wallClockSurface;
+    ctx.fillStyle = '#091218';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = glitch ? '#ff5c5c' : '#356070';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 248, 120);
+    ctx.fillStyle = glitch ? '#ff7474' : '#72e0eb';
+    ctx.font = 'bold 64px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 128, 86);
+    texture.needsUpdate = true;
+  }
+
+  public setAisleGateClosed(closed: boolean): void {
+    this.aisleGateCollider.active = closed;
+    const span = closed ? 2.08 : 0.09;
+    this.aisleGateMesh.scale.set(span, 1, 1);
+    if (this.aisleBeltBuckle) {
+      this.aisleBeltBuckle.position.x = 0.038 + span;
+    }
+  }
+
+  public setFridgeTremble(amount: number, showFingers: boolean): void {
+    this.fridgeTremble = amount;
+    this.fridgeFingers.visible = showFingers;
+  }
+
+  public setFridgeOpen(open: boolean): void {
+    this.fridgeOpenAmount = open ? 1 : 0;
+  }
+
+  public triggerReceiptHand(): void {
+    this.receiptHandAnim = 1.8;
+    this.receiptHand.visible = true;
+  }
+
+  public setLockdownMode(active: boolean, emergencyRed: boolean): void {
+    this.lockdownMode = active;
+    this.emergencyPulse = emergencyRed;
+  }
+
+  public setRainVisible(visible: boolean): void {
+    this.rainUserVisible = visible;
+    if (this.rainLines) {
+      this.rainLines.visible = visible && !this.rainCctvHidden;
+    }
+  }
+
+  public update(dt: number, elapsed: number, reducedIntensity = false): void {
+    // Animate diagonal 3D storm rain streaks outside the glass
+    if (this.rainLines && this.rainLines.visible) {
+      const pos = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = pos.array as Float32Array;
+      const dy = dt * 15.8;
+      const dx = dt * 2.25;
+      const slantX = 0.08;
+      const streakLen = 0.56;
+      for (let i = 0; i < arr.length; i += 6) {
+        let bx = arr[i + 3] - dx;
+        let by = arr[i + 4] - dy;
+        if (by < -0.15) {
+          by = 6.9 + (i % 7) * 0.14;
+          bx = ((bx + 20.5) % 40) - 20;
+        } else if (bx < -20) {
+          bx += 40;
+        }
+        arr[i] = bx + slantX;
+        arr[i + 1] = by + streakLen;
+        arr[i + 3] = bx;
+        arr[i + 4] = by;
+      }
+      pos.needsUpdate = true;
+    }
+
+    // Gentle storm wind sway on across-the-street tree canopies + subtle wet road shimmer
+    for (let i = 0; i < this.stormTreeCanopies.length; i++) {
+      const canopy = this.stormTreeCanopies[i];
+      canopy.rotation.z = Math.sin(elapsed * 1.65 + i * 1.4) * 0.048;
+      canopy.rotation.x = Math.cos(elapsed * 1.25 + i * 0.9) * 0.028;
+    }
+    if (!reducedIntensity && this.neonRoadReflections.length > 0) {
+      this.neonRoadReflections[0].opacity = 0.22 + Math.sin(elapsed * 3.4) * 0.03;
+    }
+
+    this.doorOpenAmount += (this.targetDoorOpen - this.doorOpenAmount) * Math.min(1, dt * 5);
+    this.slidingDoorL.position.x = -0.9 - this.doorOpenAmount * 1.15;
+    this.slidingDoorR.position.x = 0.9 + this.doorOpenAmount * 1.15;
+
+    // Rolling counter shutter animation
+    this.shutterClosedAmount += (this.targetShutterClosed - this.shutterClosedAmount) * Math.min(1, dt * 9);
+    this.shutterMesh.position.y = 3.62 - this.shutterClosedAmount * 1.88;
+
+    // Levitating flying goods animation in Aisle 2
+    if (this.flyingAnomalyActive) {
+      this.flyingGoodsGroup.position.y = 1.55 + Math.sin(elapsed * 2.8) * 0.18;
+      this.flyingGoodsGroup.rotation.y += dt * 1.1;
+    }
+
+    const targetRot = this.fridgeOpenAmount * -1.25;
+    const jitter = this.fridgeTremble > 0 ? Math.sin(elapsed * 42) * 0.03 * this.fridgeTremble : 0;
+    this.fridgeDoorPivot.rotation.y += (targetRot - this.fridgeDoorPivot.rotation.y) * Math.min(1, dt * 7);
+    this.fridgeDoorPivot.rotation.y += jitter;
+
+    if (this.receiptHandAnim > 0) {
+      this.receiptHandAnim -= dt;
+      const phase = Math.sin(Math.max(0, this.receiptHandAnim / 1.8) * Math.PI);
+      this.receiptHand.position.y = 0.04 + phase * 0.24;
+      if (this.receiptHandAnim <= 0) this.receiptHand.visible = false;
+    }
+
+    // Random ambient storm lightning + double-pulse strike envelope (0..0.28s)
+    this.nextAutoLightningSec -= dt;
+    if (this.nextAutoLightningSec <= 0) {
+      this.nextAutoLightningSec = 19 + ((Math.sin(elapsed * 12.7) * 0.5 + 0.5) * 14);
+      if (this.lightningTimer < 0) {
+        this.lightningTimer = 0;
+      }
+    }
+
+    if (this.lightningTimer >= 0) {
+      this.lightningTimer += dt;
+      const t = this.lightningTimer;
+      let env = 0;
+      if (t < 0.03) {
+        env = t / 0.03;
+      } else if (t < 0.09) {
+        env = 1.0 - ((t - 0.03) / 0.06) * 0.82;
+      } else if (t < 0.14) {
+        env = 0.18 + ((t - 0.09) / 0.05) * 0.66;
+      } else if (t < 0.28) {
+        const u = 1.0 - (t - 0.14) / 0.14;
+        env = 0.84 * u * u;
+      } else {
+        this.lightningTimer = -1;
+        env = 0;
+      }
+      const scale = reducedIntensity ? 0.35 : 1.0;
+      this.lightningLight.intensity = env * 185 * scale;
+      this.lightningSkyMat.opacity = env * 0.56 * scale;
+      this.lightningMistMat.opacity = env * 0.38 * scale;
+    } else if (this.lightningLight.intensity !== 0) {
+      this.lightningLight.intensity = 0;
+      this.lightningSkyMat.opacity = 0;
+      this.lightningMistMat.opacity = 0;
+    }
+
+    this.hemiLight.intensity = this.lockdownMode ? 0.14 : 0.28;
+    this.counterSpotLight.intensity = this.lockdownMode ? 2.6 : 11.0;
+
+    for (let i = 0; i < this.ceilingLights.length; i++) {
+      const baseMult = this.ceilingBaseMultipliers[i] ?? 1.0;
+      let mult = baseMult;
+      let flickered = false;
+
+      if (this.lockdownMode) {
+        mult = baseMult * (reducedIntensity ? 0.45 : Math.sin(elapsed * 2.2 + i * 1.5) > 0 ? 0.85 : 0.18);
+      } else if (i === 4 && this.anomalyPresent && !reducedIntensity) {
+        // Aisle 2 unstable fluorescent ballast stutter when an anomaly is inside the store
+        const wA = Math.sin(elapsed * 23.7);
+        const wB = Math.sin(elapsed * 41.3 + 1.7);
+        const wC = Math.cos(elapsed * 9.1);
+        if (wA > 0.36 && wB > 0.1) {
+          mult = baseMult * (wC > 0 ? 0.14 : 0.34);
+          flickered = true;
+        } else if (wA < -0.76) {
+          mult = baseMult * 0.42;
+          flickered = true;
+        }
+      } else if (!reducedIntensity && i === 4 && Math.sin(elapsed * 19) > 0.96) {
+        mult = baseMult * 0.58;
+      }
+
+      this.ceilingLights[i].intensity = 15 * mult;
+      this.ceilingPanels[i].emissiveIntensity = 1.45 * mult;
+      this.ceilingPanels[i].emissive.setHex(flickered ? 0x6cd8eb : 0x9ceef7);
+    }
+
+    for (const em of this.emergencyLights) {
+      if (!this.emergencyPulse) em.intensity = 0;
+      else em.intensity = reducedIntensity ? 4.5 + Math.sin(elapsed * 1.6) * 1.2 : 6 + Math.sin(elapsed * 5.2) * 5;
+    }
+  }
+}

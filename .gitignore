@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+tests/e2e/screenshots/
+tests/e2e/video_frames/
+*.mp4
+*.log
+.DS_Store
+Thumbs.db
