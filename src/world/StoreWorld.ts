@@ -581,11 +581,7 @@ export class StoreWorld {
 
   private hemiLight!: THREE.HemisphereLight;
   private counterSpotLight!: THREE.PointLight;
-  // V4.3 3D Target Highlight & Above-Prop Beacon
-  private targetBeaconGroup!: THREE.Group;
-  private targetBeaconRing!: THREE.Mesh;
-  private targetBeaconChevron!: THREE.Mesh;
-  private targetBeaconMat!: THREE.MeshBasicMaterial;
+  // V4.5 Subtle 3D Object Rim Highlight (no artificial 3D cone)
   private highlightedObject: THREE.Object3D | null = null;
   private highlightedSavedEmissive = new Map<
     THREE.MeshStandardMaterial,
@@ -625,10 +621,10 @@ export class StoreWorld {
     this.scene.background = new THREE.Color(0x050b11);
     this.scene.fog = new THREE.FogExp2(0x050b11, 0.031);
 
-    // Initialize live 384x216 3D Countertop CRT canvas & emissive phosphor material
+    // Initialize live 256x144 3D Countertop CRT canvas (exact match with CCTVRenderer 256x144!)
     this.counterCctvCanvas = document.createElement('canvas');
-    this.counterCctvCanvas.width = 384;
-    this.counterCctvCanvas.height = 216;
+    this.counterCctvCanvas.width = 256;
+    this.counterCctvCanvas.height = 144;
     this.paintInitialCounterCctvScreen();
 
     this.counterCctvTexture = new THREE.CanvasTexture(this.counterCctvCanvas);
@@ -661,31 +657,6 @@ export class StoreWorld {
     this.buildMidnightStreetDiorama();
     this.buildRainVfx();
     this.setupCctvCameras();
-    this.buildTargetBeacon();
-  }
-
-  private buildTargetBeacon(): void {
-    this.targetBeaconGroup = new THREE.Group();
-    this.targetBeaconMat = new THREE.MeshBasicMaterial({
-      color: 0x52ffca,
-      transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
-      depthTest: false,
-    });
-    const ringGeo = new THREE.RingGeometry(0.11, 0.16, 28);
-    this.targetBeaconRing = new THREE.Mesh(ringGeo, this.targetBeaconMat);
-    this.targetBeaconRing.rotation.x = -Math.PI / 2;
-
-    const coneGeo = new THREE.ConeGeometry(0.085, 0.19, 4);
-    this.targetBeaconChevron = new THREE.Mesh(coneGeo, this.targetBeaconMat);
-    this.targetBeaconChevron.rotation.x = Math.PI;
-    this.targetBeaconChevron.position.y = 0.24;
-
-    this.targetBeaconGroup.add(this.targetBeaconRing, this.targetBeaconChevron);
-    this.targetBeaconGroup.renderOrder = 999;
-    this.targetBeaconGroup.visible = false;
-    this.scene.add(this.targetBeaconGroup);
   }
 
   public getInteractableObject(id: string): THREE.Object3D | null {
@@ -705,7 +676,7 @@ export class StoreWorld {
       return out;
     }
     this.highlightBox.getCenter(this.highlightCenter);
-    out.set(this.highlightCenter.x, this.highlightBox.max.y + 0.16, this.highlightCenter.z);
+    out.set(this.highlightCenter.x, this.highlightBox.max.y + 0.12, this.highlightCenter.z);
     return out;
   }
 
@@ -743,55 +714,45 @@ export class StoreWorld {
     }
 
     if (!targetObj || !targetObj.visible) {
-      this.targetBeaconGroup.visible = false;
       return null;
     }
 
-    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.2);
     for (const mat of this.highlightedSavedEmissive.keys()) {
       mat.emissive.setHex(colorHex);
-      mat.emissiveIntensity = 0.28 + pulse * 0.48;
+      mat.emissiveIntensity = 0.2 + pulse * 0.34;
     }
 
-    const topPos = this.getObjectTopWorldPos(targetObj);
-    this.targetBeaconMat.color.setHex(colorHex);
-    this.targetBeaconMat.opacity = 0.72 + pulse * 0.28;
-    this.targetBeaconGroup.position.copy(topPos);
-    const scale = 0.92 + pulse * 0.22;
-    this.targetBeaconRing.scale.set(scale, scale, 1);
-    this.targetBeaconChevron.position.y = 0.22 + Math.sin(elapsed * 5.2) * 0.06;
-    this.targetBeaconChevron.rotation.y = elapsed * 2.2;
-    this.targetBeaconGroup.visible = true;
-    return topPos;
+    return this.getObjectTopWorldPos(targetObj);
   }
 
   private paintInitialCounterCctvScreen(): void {
     const ctx = this.counterCctvCanvas.getContext('2d');
     if (!ctx) return;
     ctx.fillStyle = '#071714';
-    ctx.fillRect(0, 0, 384, 216);
+    ctx.fillRect(0, 0, 256, 144);
 
-    for (let y = 0; y < 216; y += 2) {
+    for (let y = 0; y < 144; y += 2) {
       ctx.fillStyle = 'rgba(110, 255, 165, 0.06)';
-      ctx.fillRect(0, y, 384, 1);
+      ctx.fillRect(0, y, 256, 1);
     }
 
     ctx.strokeStyle = 'rgba(114, 224, 235, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(8, 8, 368, 200);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(6, 6, 244, 132);
 
     ctx.fillStyle = '#72e0eb';
-    ctx.font = 'bold 14px ui-monospace, monospace';
-    ctx.fillText('REC ● CAM02 [COUNTER QUEUE]', 18, 30);
+    ctx.font = 'bold 10px ui-monospace, monospace';
+    ctx.fillText('REC - CAM02 [COUNTER]', 12, 22);
 
     ctx.fillStyle = '#6bff95';
-    ctx.font = 'bold 20px ui-monospace, monospace';
+    ctx.font = 'bold 13px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('CCTV FEED STANDBY', 192, 108);
+    ctx.fillText('CCTV FEED STANDBY', 128, 74);
 
     ctx.fillStyle = '#a8e6cf';
-    ctx.font = '12px ui-monospace, monospace';
-    ctx.fillText('PRESS [E] OR [C] FOR NIGHT VISION', 192, 136);
+    ctx.font = '9px ui-monospace, monospace';
+    ctx.fillText('PRESS [E] OR [C] FOR LIVE FEED', 128, 94);
     ctx.textAlign = 'left';
   }
 

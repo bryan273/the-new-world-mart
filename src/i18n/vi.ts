@@ -980,31 +980,31 @@ export const vi: LocaleDict = {
     pinboardToggle: 'Ẩn / Hiện Bảng',
     pinboardRules: [
       {
-        icon: '📷',
+        icon: '01',
         short: 'CCTV NV Trống + Tiền Thật: Phục Vụ Bình Tĩnh',
         detail: 'Không thấy trên CCTV đêm nhưng trả tiền thật: cúi mắt và tính tiền bình tĩnh (+$25). Tuyệt đối không từ chối ([R])!',
         color: '#58ff8a',
       },
       {
-        icon: '🔦',
+        icon: '02',
         short: 'Soi Tiền UV: Cánh Cụt Xanh Thật, Lá Máu Bị Nguyền',
         detail: 'Nhấn [V] soi Đèn UV lên khay tiền. Hình chìm Cánh Cụt xanh = Tiền thật. Lá gân máu đỏ = Bị nguyền! Không được chạm!',
         color: '#c084fc',
       },
       {
-        icon: '🙇',
+        icon: '03',
         short: 'Từ Chối Lịch Sự: Viện Cớ Bảo Trì Hệ Thống',
         detail: 'Gặp tiền lá, món thứ 2 không mã vạch hoặc bản sao mặc đồng phục: nhấn [R] lịch sự báo Bảo Trì Hệ Thống. Cấm tranh cãi!',
         color: '#f2cf46',
       },
       {
-        icon: '🚪',
+        icon: '04',
         short: 'Gọi Tên / Đột Nhập 03:00: Trốn Tủ & Nín Thở',
         detail: 'Nếu khách gọi cả họ tên (Lin Mo) dưới đèn đỏ hoặc lúc 03:00 đột nhập: nhấn [H] chui vào Tủ Chớp và giữ [Space]!',
         color: '#ff6b6b',
       },
       {
-        icon: '⚠',
+        icon: '05',
         short: 'Cảnh Giác Quy Tắc Giả: Soi UV Lật Tẩy Quy Tắc #6',
         detail: 'Sau 02:00, nhiễu sóng có thể chèn Quy tắc #6 màu đỏ. Soi [V] Đèn UV để hiện cảnh báo của #13 rồi nhấp để gạch bỏ!',
         color: '#6ce6f2',

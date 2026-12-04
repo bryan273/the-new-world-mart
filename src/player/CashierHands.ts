@@ -169,7 +169,7 @@ export class CashierHands {
     next.enabled = true;
     next.reset();
     next.setEffectiveWeight(1);
-    next.setEffectiveTimeScale(1);
+    next.setEffectiveTimeScale(name === 'idle_low' ? 0.22 : 1);
 
     if (prev && prev !== next) {
       prev.fadeOut(duration);
@@ -254,17 +254,16 @@ export class CashierHands {
       this.mixer.update(dt);
     }
 
-    // Relax arms lower during pure idle so POS $0.00 display & customer sightline stay wide open,
-    // while smoothly raising back to 0.0 whenever holding an item, aiming UV, or playing a one-shot clip!
+    // Keep empty-handed arms calm & tucked naturally low (especially when walking) so hands never "dance"
     const isPureIdle = !this.holdingItem && !this.uvLightOn && !this.oneShotActive;
-    const targetDropY = isPureIdle ? -0.075 : 0;
-    const targetDropPitch = isPureIdle ? -0.045 : 0;
-    const lerp = 1 - Math.exp(-10 * dt);
+    const targetDropY = isPureIdle ? (moving ? -0.18 : -0.085) : 0;
+    const targetDropPitch = isPureIdle ? (moving ? -0.09 : -0.045) : 0;
+    const lerp = 1 - Math.exp(-9 * dt);
     this.idleDropY += (targetDropY - this.idleDropY) * lerp;
     this.idleDropPitch += (targetDropPitch - this.idleDropPitch) * lerp;
 
-    // Gentle organic walk sway on the root viewmodel pivot
-    const swayAmp = moving ? 0.011 : 0.0025;
+    // Minimal organic sway (avoids double-bobbing against camera head-bob)
+    const swayAmp = moving ? 0.0028 : 0.0012;
     this.viewmodelPivot.position.x = Math.cos(bobPhase * 0.5) * swayAmp;
     this.viewmodelPivot.position.y = this.idleDropY - Math.abs(Math.sin(bobPhase)) * swayAmp;
     this.viewmodelPivot.rotation.x = this.idleDropPitch;

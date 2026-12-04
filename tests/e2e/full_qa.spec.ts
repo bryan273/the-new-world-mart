@@ -38,16 +38,16 @@ test.describe('PENGUIN MART · 企鹅便利店 V4.0 Gold Master - Full E2E QA', 
     await page.locator('#btn-title-quick-lang').click();
     expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().locale)).toBe('zh');
 
-    // Start Shift -> Capture Intro Story Video frame -> Wait 1.6s -> Skip into Tutorial
+    // Start Shift -> Capture Live In-Engine 3D Manager Handover Scene -> Skip into Tutorial
     await page.locator('#btn-play').click();
     await expect(page.locator('#opening-cinematic')).toBeVisible();
-    await expect(page.locator('#intro-story-video')).toBeVisible();
-    await page.waitForTimeout(1750);
+    await expect(page.locator('#intro-video-sub')).toBeVisible();
+    await page.waitForTimeout(6500); // Beat 2: Face-to-face with Store Manager inside 3D Penguin Mart!
     await expect(page.locator('#btn-begin-shift')).toBeVisible();
-    await shot(page, '02_intro_video_frame.png');
+    await shot(page, '02_intro_in_engine.png');
     await page.locator('#btn-begin-shift').click();
     await expect(page.locator('#opening-cinematic')).toBeHidden();
-    await page.waitForTimeout(1300);
+    await page.waitForTimeout(1400);
 
     // Verify rotated counter spawn (-5.0, 1.65) + no shutter button + audio loaded
     const initSt = await page.evaluate(() => window.__GAME_DEBUG__.getState());
@@ -59,6 +59,11 @@ test.describe('PENGUIN MART · 企鹅便利店 V4.0 Gold Master - Full E2E QA', 
 
     // Capture Counter POV facing +Z Sliding Glass Entrance & prop_window_bar_set.glb
     await shot(page, '03b_counter_pov_window_bar.png');
+
+    // Capture 3D Countertop CRT close-up to verify 100% full-screen 256x144 live feed (zero half-screen crop!)
+    await page.evaluate(() => window.__GAME_DEBUG__.teleport(-3.65, 1.85, Math.PI + 0.18));
+    await page.waitForTimeout(1400);
+    await shot(page, '03c_counter_crt_fullscreen.png');
 
     // Turn left toward West wall to capture Step 1 [▼ 绿色墙面打卡机] pointing to prop_time_clock_wall.glb
     await page.evaluate(() => window.__GAME_DEBUG__.teleport(-6.8, 2.1, Math.PI * 0.55));

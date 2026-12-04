@@ -980,31 +980,31 @@ export const id: LocaleDict = {
     pinboardToggle: 'Buka / Tutup Papan',
     pinboardRules: [
       {
-        icon: '📷',
+        icon: '01',
         short: 'CCTV NV Kosong + Uang Asli: Layani Tenang',
         detail: 'Tak terlihat di CCTV Night Vision tapi membayar uang asli: tundukkan pandangan dan layani dengan tenang (+$25). Jangan ditolak ([R])!',
         color: '#58ff8a',
       },
       {
-        icon: '🔦',
+        icon: '02',
         short: 'Cek Uang UV: Penguin Cyan Asli, Daun Darah Terkutuk',
         detail: 'Tekan [V] Senter UV ke baki uang. Tanda air Penguin cyan = Asli. Daun berurat darah merah = Terkutuk! Jangan sentuh!',
         color: '#c084fc',
       },
       {
-        icon: '🙇',
+        icon: '03',
         short: 'Penolakan Sopan: Alasan Perawatan Sistem',
         detail: 'Untuk uang daun, barang ke-2 tanpa barcode, atau klon berseragam: tekan [R] untuk menolak sopan karena Perawatan Sistem. Jangan berdebat!',
         color: '#f2cf46',
       },
       {
-        icon: '🚪',
+        icon: '04',
         short: 'Panggil Nama / Serbuan 03:00: Sembunyi & Tahan Napas',
         detail: 'Jika tamu memanggil nama lengkapmu (Lin Mo) di bawah lampu merah atau saat Serbuan 03:00: tekan [H] masuk Lemari Kisi dan tahan [Space]!',
         color: '#ff6b6b',
       },
       {
-        icon: '⚠',
+        icon: '05',
         short: 'Waspada Aturan Palsu: Bongkar Aturan #6 dengan UV',
         detail: 'Setelah 02:00, statis bisa menyisipkan Aturan #6 merah. Sorot [V] Senter UV untuk melihat peringatan Kasir #13 lalu klik untuk mencoretnya!',
         color: '#6ce6f2',

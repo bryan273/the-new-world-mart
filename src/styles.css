@@ -1425,3 +1425,254 @@ html, body, #app {
   background: rgba(166, 28, 28, 0.14) !important;
   color: #8f1414 !important;
 }
+
+/* =========================================================================
+   V4.5 INDIE-HORROR UI OVERHAUL (ZERO EMOJIS, HIGH CONTRAST, CLEAN KEYBINDS)
+   ========================================================================= */
+
+/* 1. In-Engine 3D Opening Cutscene Letterbox Overlay */
+.in-engine-intro-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.cinema-bar {
+  width: 100%;
+  background: rgba(4, 7, 10, 0.88);
+  pointer-events: auto;
+}
+.cinema-bar-top {
+  height: clamp(36px, 7vh, 64px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.cinema-bar-bottom {
+  min-height: clamp(68px, 13vh, 108px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 24px;
+  position: relative;
+}
+.in-engine-intro-overlay .intro-video-sub {
+  position: static;
+  transform: none;
+  max-width: min(820px, 76vw);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #f0ede4;
+  font-size: clamp(14px, 1.8vw, 17px);
+  line-height: 1.5;
+  text-align: center;
+  padding: 0;
+}
+.in-engine-intro-overlay .intro-skip-btn {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(20, 26, 32, 0.92);
+  color: #e6e2d8;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* 2. Fix Pinboard Contrast (Clean Warm Paper + Crisp Dark Ink, ZERO dark-grey boxes) */
+.hud-rule-pinboard {
+  background: #f1e8d4 !important;
+  color: #1c1712 !important;
+  border: 1px solid #6e5c46 !important;
+  border-top: 4px solid #991b1b !important;
+  border-radius: 3px !important;
+  padding: 8px 10px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  max-width: 280px !important;
+}
+.hud-rule-pinboard .pinboard-header {
+  border-bottom: 1px solid rgba(60, 46, 30, 0.28) !important;
+  padding-bottom: 5px !important;
+  margin-bottom: 5px !important;
+}
+.hud-rule-pinboard .pinboard-title {
+  color: #881616 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.5px !important;
+}
+.hud-rule-pinboard .pinboard-toggle-btn {
+  background: transparent !important;
+  color: #3b3024 !important;
+  border: 1px solid rgba(60, 46, 30, 0.35) !important;
+  border-radius: 2px !important;
+  padding: 1px 6px !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-size: 11px !important;
+}
+.hud-rule-pinboard .pinboard-item {
+  background: rgba(255, 252, 244, 0.72) !important;
+  color: #1b1611 !important;
+  border: 1px solid rgba(72, 56, 36, 0.18) !important;
+  border-left: 3px solid #786650 !important;
+  border-radius: 2px !important;
+  padding: 5px 7px !important;
+  margin-bottom: 4px !important;
+  font-size: 11.5px !important;
+  line-height: 1.32 !important;
+  text-shadow: none !important;
+}
+.hud-rule-pinboard .pinboard-item.glow-active {
+  background: #fff9e6 !important;
+  border-left-color: #b91c1c !important;
+  box-shadow: none !important;
+}
+.hud-rule-pinboard .pinboard-item-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 700;
+  color: #1b1611 !important;
+}
+.hud-rule-pinboard .pinboard-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #991b1b;
+  flex-shrink: 0;
+}
+.hud-rule-pinboard .pinboard-detail {
+  color: #463a2e !important;
+  font-size: 11px !important;
+  margin-top: 3px !important;
+}
+.hud-rule-pinboard .pinboard-item.fake-rule-6 {
+  background: rgba(185, 28, 28, 0.12) !important;
+  border-left: 3px solid #b91c1c !important;
+  color: #7f1d1d !important;
+}
+.hud-rule-pinboard .pinboard-item.fake-rule-6.uv-exposed {
+  background: #3b1d5e !important;
+  border-color: #a855f7 !important;
+  color: #f3e8ff !important;
+  cursor: pointer;
+}
+.hud-rule-pinboard .pinboard-uv-reveal {
+  color: #e9d5ff !important;
+  font-weight: 800;
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+/* 3. Grounded Minimalist Monochrome Tactical Keybind Buttons (No Purple/Yellow Cartoon Gradients) */
+.counter-quickbar .btn-uv-light,
+.counter-quickbar .btn-polite-refusal,
+.counter-quickbar .hud-btn,
+.hud-toolbar .hud-btn {
+  background: rgba(10, 14, 18, 0.82) !important;
+  color: #e5e7eb !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 3px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.2px !important;
+  text-shadow: none !important;
+}
+.counter-quickbar .btn-uv-light:hover,
+.counter-quickbar .btn-polite-refusal:hover,
+.counter-quickbar .hud-btn:hover,
+.hud-toolbar .hud-btn:hover {
+  background: rgba(26, 34, 44, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.36) !important;
+}
+.counter-quickbar .btn-uv-light.active {
+  background: rgba(56, 28, 96, 0.88) !important;
+  border-color: #c084fc !important;
+  color: #f3e8ff !important;
+}
+
+/* 4. Clean Directional Waypoint Pill */
+.waypoint-marker {
+  background: rgba(10, 14, 18, 0.86) !important;
+  color: #f3f4f6 !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  border-left: 3px solid #52ffca !important;
+  border-radius: 3px !important;
+  padding: 4px 10px !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-size: 11.5px !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+.waypoint-marker.offscreen {
+  border-left-color: #fbbf24 !important;
+  color: #fef3c7 !important;
+}
+
+/* 5. Live 4-Step POS Checkout Tracker & Explicit Change Math */
+.checkout-tracker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  background: rgba(10, 14, 18, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+  padding: 5px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.chk-step.done {
+  color: #6ee7b7;
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+.chk-step.current {
+  color: #fef08a;
+  font-weight: 800;
+}
+.chk-sep {
+  color: rgba(255, 255, 255, 0.28);
+}
+.change-strip {
+  flex-direction: column !important;
+  gap: 6px !important;
+  background: rgba(10, 14, 18, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 4px !important;
+  padding: 8px 12px !important;
+}
+.change-math-row {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #e5e7eb;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 4px;
+}
+.change-math-row .chg-due {
+  color: #52ffca;
+  font-size: 13px;
+}
+.change-btns-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.change-prompt-lbl {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  font-weight: 700;
+}

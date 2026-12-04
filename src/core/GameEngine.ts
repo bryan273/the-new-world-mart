@@ -90,6 +90,10 @@ export class GameEngine {
   private heartbeatAccum = 0;
   private redGuestHideTimer = 0;
   private tutorialHideTestedInCabinet = false;
+  private preferredTargetId: string | null = null;
+  private openingElapsed = 0;
+  private openingDoorOpened = false;
+  private openingManagerLeft = false;
   private wpProjVec = new THREE.Vector3();
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
@@ -289,11 +293,20 @@ export class GameEngine {
     this.state = createInitialSnapshot();
     this.resetWorldObjects();
     this.state.chapter = 'opening';
-    this.world.setFrontDoorOpen(true);
-    this.audio.playDoorChime();
-    this.audio.playPhoneRing();
+    this.openingElapsed = 0;
+    this.openingDoorOpened = false;
+    this.openingManagerLeft = false;
+    this.world.setFrontDoorOpen(false);
+    // Outgoing Shift Supervisor (Astra V5 MakeHuman CC0 in Penguin Mart vest) awaits Lin Mo at counter
+    this.actors.spawnAt('duplicate_clerk', -4.35, 0, 3.85, 0);
+    this.actors.setCarryingBasket('duplicate_clerk', false);
+    this.actors.setHeadTwist('duplicate_clerk', 0);
+    this.camera.position.set(0, 1.66, 15.6);
+    this.camera.lookAt(0, 1.55, 10.2);
 
     this.ui.showOpeningCinematic(() => {
+      this.actors.hide('duplicate_clerk');
+      this.world.setFrontDoorOpen(false);
       this.enterChapter('tutorial');
       this.audio.playLocalizedVo('phone_briefing');
       const d = getDict();
@@ -580,7 +593,7 @@ export class GameEngine {
           // Red Guest calls clerk's full name under crimson lights -> Hide immediately!
           this.world.setLockdownMode(false, true);
           this.redGuestHideTimer = 10.5;
-          this.ui.setAlert(`⚠ ${d.v4.hideCabinetBtn} + ${d.v4.holdBreathHint}`);
+          this.ui.setAlert(`${d.v4.hideCabinetBtn} + ${d.v4.holdBreathHint}`);
         }
 
         const shopperInfo = d.v2.shoppers[profile.shopperKey];
@@ -1018,11 +1031,15 @@ export class GameEngine {
           this.ui.setAlert(this.state.uvLightOn ? d.v4.uvCashFake : d.v2.hud.cashLeafWarning);
           this.world.updateRegisterDisplay('FAKE CASH!', 'PRESS [R]');
         } else {
+          const expectedChg = this.checkout.activeShopper.expectedChange;
           const msg = this.state.uvLightOn
             ? `${d.v4.uvCashReal} ($${info.tendered.toFixed(2)})`
             : `${d.v2.hud.cashValid} ($${info.tendered.toFixed(2)})`;
           this.ui.showSubtitle(d.speakers.system, msg, 3500);
-          this.world.updateRegisterDisplay(`PAID $${info.tendered}`, 'SELECT CHANGE');
+          this.world.updateRegisterDisplay(
+            `TOT $${this.checkout.totalPrice.toFixed(0)} PAID $${info.tendered}`,
+            `CHG DUE: $${expectedChg.toFixed(2)}`
+          );
         }
         break;
       }
@@ -1945,6 +1962,8 @@ export class GameEngine {
     if (this.state.chapter === 'title') {
       this.camera.position.set(Math.sin(this.elapsed * 0.25) * 2.2, 2.2, 15.8);
       this.camera.lookAt(0, 2.1, 10.2);
+    } else if (this.state.chapter === 'opening') {
+      this.updateInEngineOpening(dt);
     } else if (inGameplay) {
       const frame = this.input.consumeFrame();
       this.player.hands.setHeldState(this.held !== null, this.held?.kind === 'crate');
@@ -1976,7 +1995,13 @@ export class GameEngine {
       const mm = String(shownMin % 60).padStart(2, '0');
       this.world.updateWallClock(`${hh}:${mm}`, glitchClock);
 
-      this.currentTarget = this.interaction.update(this.camera, this.world.interactables);
+      // Update active guidance & preferred magnetic target FIRST so [E] smart-locks onto it!
+      this.updateTutorialWaypointVisuals();
+      this.currentTarget = this.interaction.update(
+        this.camera,
+        this.world.interactables,
+        this.preferredTargetId
+      );
       const checkoutMode =
         this.checkout.phase === 'awaiting_change'
           ? 'change'
@@ -1984,15 +2009,48 @@ export class GameEngine {
             ? 'hand_bag'
             : 'none';
       const activeTellIdx = this.getActivePinboardRuleIndex();
+      let checkoutHudInfo: {
+        step: 1 | 2 | 3 | 4;
+        scanned: number;
+        bagged: number;
+        totalItems: number;
+        totalPrice: number;
+        tenderedCash: number;
+        expectedChange: number;
+      } | null = null;
+      if (
+        this.checkout.activeShopper &&
+        this.checkout.phase !== 'idle' &&
+        this.checkout.phase !== 'browsing'
+      ) {
+        const s = this.checkout.activeShopper;
+        const step: 1 | 2 | 3 | 4 =
+          this.checkout.phase === 'scanning_and_bagging'
+            ? this.held?.item?.scanned
+              ? 2
+              : 1
+            : this.checkout.phase === 'awaiting_payment'
+              ? 3
+              : 4;
+        checkoutHudInfo = {
+          step,
+          scanned: this.checkout.scannedCount,
+          bagged: this.checkout.baggedCount,
+          totalItems: this.checkout.totalItems,
+          totalPrice: this.checkout.totalPrice,
+          tenderedCash: s.tenderedCash,
+          expectedChange: s.expectedChange,
+        };
+      }
       this.ui.updateHud(
         this.state,
         this.getCurrentObjectiveText(),
         this.getHeldLabel(),
         this.currentTarget ? this.getInteractPromptLabel(this.currentTarget) : null,
         checkoutMode,
-        activeTellIdx
+        activeTellIdx,
+        checkoutHudInfo
       );
-      this.updateTutorialWaypointVisuals();
 
       if (this.ui.getActiveModal() === 'cctv') {
         this.cctvRefreshAccum += dt;
@@ -2030,8 +2088,80 @@ export class GameEngine {
     return -1;
   }
 
+  private updateInEngineOpening(dt: number): void {
+    this.openingElapsed += dt;
+    const t = this.openingElapsed;
+    const sway = Math.sin(t * 2.6) * 0.015;
+
+    if (t >= 1.5 && !this.openingDoorOpened) {
+      this.openingDoorOpened = true;
+      this.world.setFrontDoorOpen(true);
+      this.audio.playDoorChime();
+    }
+
+    if (t < 6.0) {
+      // Beat 1: Walk across rain-soaked asphalt through sliding glass doors into Penguin Mart
+      const u = Math.min(1, t / 6.0);
+      const s = u * u * (3 - 2 * u);
+      const cx = 0 + (-3.4 - 0) * s;
+      const cz = 15.4 + (5.6 - 15.4) * s;
+      this.camera.position.set(cx, 1.66 + Math.abs(Math.sin(t * 5.2)) * 0.024, cz);
+      const lx = 0 + (-4.35 - 0) * s;
+      const lz = 10.0 + (3.85 - 10.0) * s;
+      this.camera.lookAt(lx, 1.55 + sway, lz);
+    } else if (t < 12.5) {
+      // Beat 2: Outgoing Manager hands over the shift across the checkout counter
+      if (this.openingDoorOpened && t > 7.2 && !this.openingManagerLeft) {
+        this.world.setFrontDoorOpen(false);
+      }
+      const u = Math.min(1, (t - 6.0) / 6.5);
+      const cx = -3.4 + (-4.45 - -3.4) * Math.min(1, u * 2.2);
+      const cz = 5.6 + (5.15 - 5.6) * Math.min(1, u * 2.2);
+      this.camera.position.set(cx, 1.66 + sway * 0.4, cz);
+      // Glance slightly toward Time Clock (-8.68, 1.5, 2.55) then back at Manager (-4.35, 1.54, 3.85)
+      const lookClock = u > 0.45 && u < 0.78 ? Math.sin(((u - 0.45) / 0.33) * Math.PI) * 0.55 : 0;
+      const lx = -4.35 * (1 - lookClock) + -7.6 * lookClock;
+      const lz = 3.85 * (1 - lookClock) + 2.65 * lookClock;
+      this.camera.lookAt(lx, 1.54, lz);
+    } else {
+      // Beat 3: Outgoing Supervisor turns and walks out into the typhoon storm; Lin Mo steps behind register
+      if (!this.openingManagerLeft) {
+        this.openingManagerLeft = true;
+        this.world.setFrontDoorOpen(true);
+        this.audio.playDoorChime();
+        this.actors.setCarryingBasket('duplicate_clerk', false);
+        this.actors.walkPath(
+          'duplicate_clerk',
+          [
+            [-1.8, 5.6],
+            [0.0, 9.5],
+            [0.0, 11.6],
+            [3.6, 14.8],
+          ],
+          2.15,
+          () => {
+            this.actors.hide('duplicate_clerk');
+            this.world.setFrontDoorOpen(false);
+          }
+        );
+      }
+      const u = Math.min(1, (t - 12.5) / 4.5);
+      const s = u * u * (3 - 2 * u);
+      const cx = -4.45 + (-5.0 - -4.45) * s;
+      const cz = 5.15 + (1.65 - 5.15) * s;
+      this.camera.position.set(cx, 1.66 + sway * 0.3, cz);
+      const mgr = this.actors.get('duplicate_clerk').root;
+      if (mgr.visible) {
+        this.camera.lookAt(mgr.position.x * 0.6, 1.48, Math.max(6.0, mgr.position.z));
+      } else {
+        this.camera.lookAt(-5.0, 1.55, 8.5);
+      }
+    }
+  }
+
   private updateTutorialWaypointVisuals(): void {
     if (this.ui.isModalOpen() || this.state.playerHiding) {
+      this.preferredTargetId = null;
       this.ui.updateWaypoint(0, 0, '', 0, false);
       this.world.updateFloorGuideDots(this.player.position, null, this.elapsed);
       this.world.updateTargetHighlight(null, this.elapsed);
@@ -2039,6 +2169,7 @@ export class GameEngine {
     }
 
     const d = getDict();
+    let targetId: string | null = null;
     let targetObj: THREE.Object3D | null = null;
     let targetPos: THREE.Vector3 | null = null;
     let label = '';
@@ -2046,63 +2177,77 @@ export class GameEngine {
 
     if (this.state.chapter === 'tutorial') {
       if (!this.state.clockedIn) {
-        targetObj = this.world.getInteractableObject('time_clock');
+        targetId = 'time_clock';
         label = d.v4.waypoints.timeClock;
       } else if (!this.state.rulesPinned) {
-        targetObj = this.world.getInteractableObject('rulebook_prop');
+        targetId = 'rulebook_prop';
         label = d.v4.waypoints.ruleSheet;
       } else if (!this.state.registerOn) {
-        targetObj = this.world.getInteractableObject('register');
+        targetId = 'register';
         label = d.v4.waypoints.posRegister;
       } else if (!this.state.scannedPractice && !this.held?.item) {
-        targetObj = this.world.getInteractableObject('item_bread');
-        label = getLocale() === 'zh' ? '拿起牛奶面包 (Milk Bread)' : 'Pick Up Milk Bread';
+        targetId = 'item_bread';
+        label = getLocale() === 'zh' ? '拿起牛奶面包 [E]' : 'Pick Up Milk Bread [E]';
         highlightColor = 0xffd166;
       } else if (!this.state.scannedPractice && this.held?.item) {
-        targetObj = this.world.getInteractableObject('scanner');
-        label = getLocale() === 'zh' ? '对准扫码器扫描' : 'Scan at Barcode Scanner';
+        targetId = 'scanner';
+        label = getLocale() === 'zh' ? '对准扫码器按 [E]' : 'Scan at Barcode Scanner [E]';
         highlightColor = 0x5bff98;
       } else if (!this.state.checkedCctv) {
-        targetObj = this.world.getInteractableObject('counter_cctv');
+        targetId = 'counter_cctv';
         label = d.v4.waypoints.cctvMonitor;
       } else if (!this.state.testedUv) {
-        targetObj = this.world.getInteractableObject('cash_tray');
-        label = getLocale() === 'zh' ? '按 [V] 开启紫光验钞笔' : 'Press [V] Test UV Penlight';
+        targetId = 'cash_tray';
+        label = getLocale() === 'zh' ? '按 [V] 测试紫光验钞笔' : 'Press [V] Test UV Light';
         highlightColor = 0xb37cff;
       } else if (!this.state.testedHide) {
-        targetObj = this.world.getInteractableObject('hide_alcove');
+        targetId = 'hide_alcove';
         label = d.v4.waypoints.hideCabinet;
         highlightColor = 0xff9f43;
       }
     } else if (this.state.chapter === 'kopdes_queue') {
-      // Live tactile checkout target highlights directly on counter props!
       const shopper = this.checkout.activeShopper;
       if (shopper && this.checkout.phase !== 'browsing' && this.checkout.phase !== 'idle') {
         if (this.held?.item && !this.held.item.scanned) {
-          targetObj = this.world.getInteractableObject('scanner');
-          label = getLocale() === 'zh' ? '扫码器扫描' : 'Scan Item Here';
+          targetId = 'scanner';
+          label = getLocale() === 'zh' ? '扫码器扫描 [E]' : 'Scan Item Here [E]';
           highlightColor = 0x5bff98;
+        } else if (this.held?.item && this.held.item.scanned) {
+          // CRITICAL FIX: Direct post-scan guidance to put scanned item into the Plastic Bag!
+          targetId = 'bag_stand';
+          label = getLocale() === 'zh' ? '放入购物袋 [E]' : 'Put Scanned Item in Bag [E]';
+          highlightColor = 0x52ffca;
         } else if (this.checkout.phase === 'scanning_and_bagging') {
           const nextUnscannedId = shopper.items.find((id) => {
             const it = this.world.items.get(id);
             return it && !it.scanned && !it.held;
           });
           if (nextUnscannedId) {
-            targetObj = this.world.getInteractableObject(nextUnscannedId);
-            label = getLocale() === 'zh' ? '拿起待结商品' : 'Pick Up Item';
+            targetId = nextUnscannedId;
+            label = getLocale() === 'zh' ? '拿起待结商品 [E]' : 'Pick Up Item [E]';
             highlightColor = 0xffd166;
           }
-        } else if (this.checkout.phase === 'awaiting_payment' || this.checkout.phase === 'awaiting_change') {
-          targetObj = this.world.getInteractableObject('cash_tray');
-          label = getLocale() === 'zh' ? '[V] 验钞 / [1][2][3] 找零' : '[V] UV Check / [1][2][3] Change';
+        } else if (this.checkout.phase === 'awaiting_payment') {
+          targetId = 'cash_tray';
+          label =
+            getLocale() === 'zh'
+              ? '先按 [V] 照钞票, 再按 [E] 点收现金'
+              : '[V] UV Check Cash, then [E] Take Cash';
           highlightColor = 0xb37cff;
+        } else if (this.checkout.phase === 'awaiting_change') {
+          targetId = 'cash_tray';
+          label = getLocale() === 'zh' ? '按 [1]/[2]/[3] 找零' : 'Select Change [1] / [2] / [3]';
+          highlightColor = 0xffd166;
         } else if (this.checkout.phase === 'ready_to_hand_bag') {
-          targetObj = this.world.getInteractableObject('bag_stand');
-          label = getLocale() === 'zh' ? '递出购物袋' : 'Hand Over Bag';
+          targetId = 'bag_stand';
+          label = getLocale() === 'zh' ? '按 [E] 递出购物袋' : 'Hand Over Bag [E]';
           highlightColor = 0x52ffca;
         }
       }
     }
+
+    this.preferredTargetId = targetId;
+    targetObj = targetId ? this.world.getInteractableObject(targetId) : null;
 
     if (targetObj) {
       targetPos = this.world.updateTargetHighlight(targetObj, this.elapsed, highlightColor);
@@ -2116,22 +2261,56 @@ export class GameEngine {
       return;
     }
 
-    if (this.state.chapter === 'tutorial') {
+    const dist = this.player.position.distanceTo(targetPos);
+    if (this.state.chapter === 'tutorial' || dist > 2.6) {
       this.world.updateFloorGuideDots(this.player.position, targetPos, this.elapsed);
     } else {
       this.world.updateFloorGuideDots(this.player.position, null, this.elapsed);
     }
 
-    const dist = this.player.position.distanceTo(targetPos);
+    // Accurate 3D -> 2D projection with behind-camera sign inversion fix & viewport-edge directional clamping!
     this.wpProjVec.copy(targetPos).project(this.camera);
-    const inFront = this.wpProjVec.z < 1;
-    let sx = (this.wpProjVec.x * 0.5 + 0.5) * window.innerWidth;
-    let sy = (-this.wpProjVec.y * 0.5 + 0.5) * window.innerHeight;
-    if (!inFront) {
-      sx = this.wpProjVec.x > 0 ? 92 : window.innerWidth - 92;
-      sy = window.innerHeight * 0.5;
+    const behind = this.wpProjVec.z > 1;
+    let ndcX = this.wpProjVec.x;
+    let ndcY = this.wpProjVec.y;
+    if (behind) {
+      ndcX = -ndcX;
+      ndcY = -ndcY;
     }
-    this.ui.updateWaypoint(sx, sy, label, dist, true);
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    let sx = (ndcX * 0.5 + 0.5) * w;
+    let sy = (-ndcY * 0.5 + 0.5) * h;
+    const minX = 90;
+    const maxX = w - 90;
+    const minY = 78;
+    const maxY = h - 132;
+
+    const isOffscreen = behind || sx < minX || sx > maxX || sy < minY || sy > maxY;
+    let dirGlyph = 'v';
+    if (isOffscreen) {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      let dx = sx - cx;
+      let dy = sy - cy;
+      if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) dx = 1;
+      const halfW = (maxX - minX) * 0.5;
+      const halfH = (maxY - minY) * 0.5;
+      const scale = Math.min(
+        Math.abs(dx) > 0.001 ? halfW / Math.abs(dx) : 9999,
+        Math.abs(dy) > 0.001 ? halfH / Math.abs(dy) : 9999
+      );
+      sx = cx + dx * scale;
+      sy = cy + dy * scale;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        dirGlyph = dx < 0 ? '<' : '>';
+      } else {
+        dirGlyph = dy < 0 ? '^' : 'v';
+      }
+    }
+
+    this.ui.updateWaypoint(sx, sy, label, dist, true, dirGlyph, isOffscreen);
   }
 
   private updateRuleSystems(dt: number, isSprinting: boolean, holdingBreathInput = false): void {

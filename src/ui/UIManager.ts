@@ -56,6 +56,16 @@ export interface UIActions {
   onUserGesture: () => void;
 }
 
+export interface CheckoutHudInfo {
+  step: 1 | 2 | 3 | 4;
+  scanned: number;
+  bagged: number;
+  totalItems: number;
+  totalPrice: number;
+  tenderedCash: number;
+  expectedChange: number;
+}
+
 export class UIManager {
   private root: HTMLElement;
   private actions: UIActions;
@@ -75,6 +85,7 @@ export class UIManager {
   private quickbarEl!: HTMLDivElement;
   private meterEl!: HTMLDivElement;
   private stealthVignetteEl!: HTMLDivElement;
+  private checkoutTrackerEl!: HTMLDivElement;
   private changeStripEl!: HTMLDivElement;
   private crosshairEl!: HTMLDivElement;
   private promptBtn!: HTMLButtonElement;
@@ -175,7 +186,7 @@ export class UIManager {
       <button class="hud-btn" data-act="fullscreen" id="btn-fullscreen"></button>
       <button class="hud-btn" data-act="rulebook" id="btn-hud-rulebook"></button>
       <button class="hud-btn" data-act="cctv" id="btn-hud-cctv"></button>
-      <button class="hud-btn" data-act="pause" id="btn-hud-pause">⚙</button>
+      <button class="hud-btn" data-act="pause" id="btn-hud-pause">[Esc]</button>
     `;
     toolbar.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button');
@@ -261,6 +272,11 @@ export class UIManager {
     this.meterEl.className = 'meter-strip hidden';
     this.meterEl.id = 'hud-meter-strip';
 
+    // Live 4-Step POS Checkout Tracker
+    this.checkoutTrackerEl = document.createElement('div');
+    this.checkoutTrackerEl.className = 'checkout-tracker hidden';
+    this.checkoutTrackerEl.id = 'hud-checkout-tracker';
+
     // Register Change & Hand-Bag Strip
     this.changeStripEl = document.createElement('div');
     this.changeStripEl.className = 'change-strip hidden';
@@ -308,7 +324,13 @@ export class UIManager {
 
     const bottomCenterStack = document.createElement('div');
     bottomCenterStack.className = 'hud-bottom-center';
-    bottomCenterStack.append(this.meterEl, this.changeStripEl, this.promptBtn, this.subtitleEl);
+    bottomCenterStack.append(
+      this.meterEl,
+      this.checkoutTrackerEl,
+      this.changeStripEl,
+      this.promptBtn,
+      this.subtitleEl
+    );
 
     this.hudLayer.append(
       this.stealthVignetteEl,
@@ -407,17 +429,20 @@ export class UIManager {
     screenY: number,
     label: string,
     distMeters: number,
-    visible: boolean
+    visible: boolean,
+    dirGlyph = 'v',
+    offscreen = false
   ): void {
     if (!visible || this.activeModal !== 'none') {
       this.waypointEl.classList.add('hidden');
       return;
     }
-    const clampedX = Math.max(88, Math.min(window.innerWidth - 88, screenX));
-    const clampedY = Math.max(82, Math.min(window.innerHeight - 135, screenY));
+    const clampedX = Math.max(84, Math.min(window.innerWidth - 84, screenX));
+    const clampedY = Math.max(76, Math.min(window.innerHeight - 130, screenY));
     this.waypointEl.style.left = `${clampedX.toFixed(0)}px`;
     this.waypointEl.style.top = `${clampedY.toFixed(0)}px`;
-    this.waypointEl.textContent = `▼ ${label} · ${distMeters.toFixed(1)}m`;
+    this.waypointEl.classList.toggle('offscreen', offscreen);
+    this.waypointEl.textContent = `${dirGlyph} ${label} · ${distMeters.toFixed(1)}m`;
     this.waypointEl.classList.remove('hidden');
   }
 
@@ -430,22 +455,22 @@ export class UIManager {
     const rules = d.v4.pinboardRules;
     const fake6Html = snapshot.fakeRule6Active
       ? `<div class="pinboard-item fake-rule-6 ${snapshot.uvLightOn && !snapshot.fakeRule6Crossed ? 'uv-exposed' : ''} ${snapshot.fakeRule6Crossed ? 'crossed' : ''}" id="pinboard-fake-rule-6">
-          <div><b>⚠ ${d.v4.fakeRule6Text}</b></div>
-          ${snapshot.uvLightOn && !snapshot.fakeRule6Crossed ? `<div style="color:#e9d5ff;font-weight:900;margin-top:2px">🔦 ${d.v4.fakeRule6UvHint}</div>` : ''}
+          <div><span class="pinboard-num">06</span><b>${d.v4.fakeRule6Text}</b></div>
+          ${snapshot.uvLightOn && !snapshot.fakeRule6Crossed ? `<div class="pinboard-uv-reveal">${d.v4.fakeRule6UvHint}</div>` : ''}
         </div>`
       : '';
 
     this.pinboardEl.innerHTML = `
       <div class="pinboard-header">
-        <span class="pinboard-title">📋 ${d.v4.pinboardTitle}</span>
-        <button class="pinboard-toggle-btn" id="btn-pinboard-toggle">${d.v4.pinboardToggle} ${this.pinboardExpanded ? '▲' : '▼'}</button>
+        <span class="pinboard-title">${d.v4.pinboardTitle}</span>
+        <button class="pinboard-toggle-btn" id="btn-pinboard-toggle">${this.pinboardExpanded ? '[-]' : '[+]'}</button>
       </div>
       <div class="pinboard-list">
         ${rules
           .map(
             (r, i) => `
-          <div class="pinboard-item ${i === activeTellIdx ? 'glow-active' : ''}" style="border-left-color:${r.color}">
-            <div><span style="margin-right:4px">${r.icon}</span><b>${r.short}</b></div>
+          <div class="pinboard-item ${i === activeTellIdx ? 'glow-active' : ''}">
+            <div class="pinboard-item-line"><span class="pinboard-num">0${i + 1}</span><span>${r.short}</span></div>
             ${this.pinboardExpanded ? `<div class="pinboard-detail">${r.detail}</div>` : ''}
           </div>
         `
@@ -476,7 +501,7 @@ export class UIManager {
     const uvT = this.hudLayer.querySelector('#btn-touch-uv');
 
     if (langBtn) langBtn.innerHTML = this.renderQuickLangToggleHtml();
-    if (fsBtn) fsBtn.textContent = `⛶ ${this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn}`;
+    if (fsBtn) fsBtn.textContent = this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn;
     if (rb) rb.textContent = `[Tab] ${d.hud.rulebook}`;
     if (cc) cc.textContent = `[C] ${d.hud.cctv}`;
     if (dr) dr.textContent = d.hud.drop;
@@ -486,18 +511,18 @@ export class UIManager {
     const polBtn = this.quickbarEl?.querySelector('#btn-polite-refusal');
     const hid = this.quickbarEl?.querySelector('#btn-toggle-hide');
     if (uvBtn) {
-      uvBtn.textContent = `🔦 ${this.lastSnapshot?.uvLightOn ? d.v4.uvLightOn : d.v4.uvLightBtn}`;
+      uvBtn.textContent = this.lastSnapshot?.uvLightOn ? d.v4.uvLightOn : d.v4.uvLightBtn;
       uvBtn.classList.toggle('active', Boolean(this.lastSnapshot?.uvLightOn));
     }
-    if (polBtn) polBtn.textContent = `🙇 ${d.v4.politeRefusalBtn}`;
-    if (hid) hid.textContent = `🚪 ${this.lastSnapshot?.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn}`;
+    if (polBtn) polBtn.textContent = d.v4.politeRefusalBtn;
+    if (hid) hid.textContent = this.lastSnapshot?.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn;
 
     this.touchInteractBtn.textContent = d.hud.interact;
     this.mashBtn.textContent = d.hud.escapeMash;
     this.updatePointerLockHint();
 
     this.portraitOverlay.innerHTML = `
-      <div class="portrait-icon">📱↻</div>
+      <div class="portrait-icon"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M9 18h6"/></svg></div>
       <h2 style="margin:0 0 8px;color:var(--cyan)">${d.mobileOverlay.rotateTitle}</h2>
       <p style="max-width:320px;color:var(--muted);margin:0">${d.mobileOverlay.rotateDesc}</p>
     `;
@@ -540,13 +565,17 @@ export class UIManager {
   private lastPinboardSignature = '';
   private lastStatsSig = '';
 
+  private lastCheckoutTrackerSig = '';
+  private lastChangeSig = '';
+
   public updateHud(
     snapshot: ShiftSnapshot,
     objectiveText: string,
     heldLabel: string | null,
     promptLabel: string | null,
     checkoutMode: 'none' | 'change' | 'hand_bag' = 'none',
-    activeTellIdx = -1
+    activeTellIdx = -1,
+    checkoutInfo: CheckoutHudInfo | null = null
   ): void {
     this.lastSnapshot = snapshot;
     const d = getDict();
@@ -576,15 +605,15 @@ export class UIManager {
       `;
     }
 
-    // Update quickbar toggles
+    // Update quickbar toggles (zero emojis, clean monochrome keybinds)
     const uvBtn = this.quickbarEl?.querySelector('#btn-uv-light');
     if (uvBtn) {
-      uvBtn.textContent = `🔦 ${snapshot.uvLightOn ? d.v4.uvLightOn : d.v4.uvLightBtn}`;
+      uvBtn.textContent = snapshot.uvLightOn ? d.v4.uvLightOn : d.v4.uvLightBtn;
       uvBtn.classList.toggle('active', snapshot.uvLightOn);
     }
     const hidBtn = this.quickbarEl?.querySelector('#btn-toggle-hide');
     if (hidBtn) {
-      hidBtn.textContent = `🚪 ${snapshot.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn}`;
+      hidBtn.textContent = snapshot.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn;
     }
 
     this.uvGlowEl.classList.toggle('hidden', !snapshot.uvLightOn);
@@ -596,7 +625,7 @@ export class UIManager {
       this.renderRulePinboard(snapshot, activeTellIdx);
     }
 
-    // Composure or Hold-Breath Meter
+    // Composure or Hold-Breath Meter (zero emojis)
     if (snapshot.playerHiding) {
       this.meterEl.classList.remove('hidden');
       const pct = Math.max(0, Math.min(100, snapshot.breathStamina));
@@ -610,7 +639,7 @@ export class UIManager {
       const pct = Math.max(0, Math.min(100, snapshot.composure));
       const color = pct < 40 ? '#ff4d5a' : '#f2cf46';
       this.meterEl.innerHTML = `
-        <span style="color:${color}">💓 ${d.v4.composureLabel} ${pct.toFixed(0)}%</span>
+        <span style="color:${color}">${d.v4.composureLabel} ${pct.toFixed(0)}%</span>
         <div class="meter-track"><div class="meter-fill" style="width:${pct.toFixed(0)}%;background:${color}"></div></div>
       `;
     } else {
@@ -619,16 +648,56 @@ export class UIManager {
 
     this.objEl.textContent = `${d.hud.objectiveLabel}: ${objectiveText}`;
 
-    // Register Change / Hand-Bag Strip
+    // Live 4-Step POS Checkout Tracker
+    if (checkoutInfo) {
+      this.checkoutTrackerEl.classList.remove('hidden');
+      const isZh = getLocale() === 'zh';
+      const trackerSig = `${isZh}|${checkoutInfo.step}|${checkoutInfo.scanned}|${checkoutInfo.bagged}|${checkoutInfo.totalItems}`;
+      if (trackerSig !== this.lastCheckoutTrackerSig) {
+        this.lastCheckoutTrackerSig = trackerSig;
+        const s1 = isZh
+          ? `1.扫码(${checkoutInfo.scanned}/${checkoutInfo.totalItems})`
+          : `1. Scan (${checkoutInfo.scanned}/${checkoutInfo.totalItems})`;
+        const s2 = isZh
+          ? `2.装袋(${checkoutInfo.bagged}/${checkoutInfo.totalItems})`
+          : `2. Pack Bag (${checkoutInfo.bagged}/${checkoutInfo.totalItems})`;
+        const s3 = isZh
+          ? '3.[V]紫光验钞(蓝=真/红=[R]拒)'
+          : '3. [V] UV Cash (Cyan=OK / Red=[R] Refuse)';
+        const s4 = isZh ? '4.找零递袋' : '4. Change & Hand Bag';
+        this.checkoutTrackerEl.innerHTML = [s1, s2, s3, s4]
+          .map(
+            (txt, idx) =>
+              `<span class="chk-step ${checkoutInfo.step === idx + 1 ? 'current' : checkoutInfo.step > idx + 1 ? 'done' : ''}">${txt}</span>`
+          )
+          .join('<span class="chk-sep">›</span>');
+      }
+    } else {
+      this.checkoutTrackerEl.classList.add('hidden');
+      this.lastCheckoutTrackerSig = '';
+    }
+
+    // Register Change / Hand-Bag Strip (with EXPLICIT Total / Paid / Change Due math!)
     if (checkoutMode === 'change') {
       this.changeStripEl.classList.remove('hidden');
-      if (this.changeStripEl.getAttribute('data-mode') !== 'change') {
-        this.changeStripEl.setAttribute('data-mode', 'change');
+      const isZh = getLocale() === 'zh';
+      const tot = checkoutInfo ? checkoutInfo.totalPrice : 0;
+      const paid = checkoutInfo ? checkoutInfo.tenderedCash : 0;
+      const due = checkoutInfo ? checkoutInfo.expectedChange : 0;
+      const chgSig = `change|${isZh}|${tot}|${paid}|${due}`;
+      if (this.lastChangeSig !== chgSig) {
+        this.lastChangeSig = chgSig;
+        const mathBanner = isZh
+          ? `应付总额: <b>$${tot.toFixed(2)}</b> · 客人实付: <b>$${paid.toFixed(2)}</b> · 应找零: <b class="chg-due">$${due.toFixed(2)}</b>`
+          : `Total: <b>$${tot.toFixed(2)}</b> · Paid: <b>$${paid.toFixed(2)}</b> · Change Due: <b class="chg-due">$${due.toFixed(2)}</b>`;
         this.changeStripEl.innerHTML = `
-          <span style="font-size:12px;color:var(--gold);font-weight:700">${d.v2.hud.selectChange}</span>
-          <button class="hud-btn" data-chg="0">[1] ${d.v2.hud.exactBtn}</button>
-          <button class="hud-btn" data-chg="5">[2] ${d.v2.hud.change5Btn}</button>
-          <button class="hud-btn" data-chg="10">[3] ${d.v2.hud.change10Btn}</button>
+          <div class="change-math-row">${mathBanner}</div>
+          <div class="change-btns-row">
+            <span class="change-prompt-lbl">${d.v2.hud.selectChange}</span>
+            <button class="hud-btn" data-chg="0">[1] ${d.v2.hud.exactBtn}</button>
+            <button class="hud-btn" data-chg="5">[2] ${d.v2.hud.change5Btn}</button>
+            <button class="hud-btn" data-chg="10">[3] ${d.v2.hud.change10Btn}</button>
+          </div>
         `;
         this.changeStripEl.querySelectorAll('[data-chg]').forEach((el) => {
           el.addEventListener('click', () => {
@@ -639,8 +708,9 @@ export class UIManager {
       }
     } else if (checkoutMode === 'hand_bag') {
       this.changeStripEl.classList.remove('hidden');
-      if (this.changeStripEl.getAttribute('data-mode') !== 'hand_bag') {
-        this.changeStripEl.setAttribute('data-mode', 'hand_bag');
+      const hbSig = `hand_bag|${getLocale()}`;
+      if (this.lastChangeSig !== hbSig) {
+        this.lastChangeSig = hbSig;
         this.changeStripEl.innerHTML = `
           <button class="btn btn-primary" id="btn-hand-packed-bag">[E] ${d.v2.hud.handBagBtn}</button>
         `;
@@ -651,7 +721,7 @@ export class UIManager {
       }
     } else {
       this.changeStripEl.classList.add('hidden');
-      this.changeStripEl.setAttribute('data-mode', 'none');
+      this.lastChangeSig = '';
     }
 
     if (heldLabel) {
@@ -740,7 +810,7 @@ export class UIManager {
     this.modalHost.innerHTML = `
       <div class="title-top-controls">
         <button class="lang-quick-pill" id="btn-title-quick-lang">${this.renderQuickLangToggleHtml()}</button>
-        <button class="hud-btn" id="btn-fullscreen-title">⛶ ${this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn}</button>
+        <button class="hud-btn" id="btn-fullscreen-title">${this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn}</button>
       </div>
       <div class="title-screen" id="title-screen">
         <div class="title-brand-row">
@@ -795,15 +865,17 @@ export class UIManager {
     this.actions.onOverlayStateChange(true);
     const d = getDict();
 
+    // Real-Time In-Engine 3D Opening Cutscene Overlay (transparent viewport over live 3D Penguin Mart!)
     this.modalHost.innerHTML = `
-      <div class="intro-video-overlay" id="opening-cinematic">
-        <video class="intro-video-el" id="intro-story-video" src="./media/intro_story.mp4" playsinline muted autoplay preload="auto"></video>
-        <div class="intro-video-sub" id="intro-video-sub">${d.v4.introSubtitles[0]}</div>
-        <button class="btn btn-primary intro-skip-btn hidden" id="btn-begin-shift">${d.v4.skipIntroBtn}</button>
+      <div class="in-engine-intro-overlay" id="opening-cinematic">
+        <div class="cinema-bar cinema-bar-top"></div>
+        <div class="cinema-bar cinema-bar-bottom">
+          <div class="intro-video-sub" id="intro-video-sub">${d.v4.introSubtitles[0]}</div>
+          <button class="btn intro-skip-btn hidden" id="btn-begin-shift">${d.v4.skipIntroBtn}</button>
+        </div>
       </div>
     `;
 
-    const videoEl = this.modalHost.querySelector('#intro-story-video') as HTMLVideoElement | null;
     const subEl = this.modalHost.querySelector('#intro-video-sub') as HTMLDivElement | null;
     const skipBtn = this.modalHost.querySelector('#btn-begin-shift') as HTMLButtonElement | null;
 
@@ -813,11 +885,6 @@ export class UIManager {
       finished = true;
       this.clearIntroTimers();
       this.actions.onIntroVideoStop();
-      try {
-        videoEl?.pause();
-      } catch {
-        // Ignore
-      }
       this.closeModal();
       this.setHudVisible(true);
       onComplete();
@@ -830,36 +897,25 @@ export class UIManager {
 
     this.actions.onIntroVideoStart();
 
-    // Reveal [跳过剧情 / Skip] after 1.5s
+    // Reveal [Skip >>] after 1.0s
     this.introTimers.push(
       window.setTimeout(() => {
         skipBtn?.classList.remove('hidden');
-      }, 1500)
+      }, 1000)
     );
 
-    // Synced subtitle beats across 15s intro video
+    // Synced dialogue beats across live 18.5s in-engine Manager handover scene
     this.introTimers.push(
       window.setTimeout(() => {
         if (subEl) subEl.textContent = getDict().v4.introSubtitles[1];
-      }, 5000)
+      }, 6000)
     );
     this.introTimers.push(
       window.setTimeout(() => {
         if (subEl) subEl.textContent = getDict().v4.introSubtitles[2];
-      }, 10000)
+      }, 12500)
     );
-    // Safety auto-complete at 16.2s in case video ended event is missed in headless browser
-    this.introTimers.push(window.setTimeout(() => finishIntro(), 16200));
-
-    if (videoEl) {
-      videoEl.addEventListener('ended', () => finishIntro());
-      videoEl.addEventListener('error', () => {
-        skipBtn?.classList.remove('hidden');
-      });
-      videoEl.play().catch(() => {
-        skipBtn?.classList.remove('hidden');
-      });
-    }
+    this.introTimers.push(window.setTimeout(() => finishIntro(), 18500));
   }
 
   public openSettings(returnTo: 'title' | 'pause' | 'none' = 'none'): void {
