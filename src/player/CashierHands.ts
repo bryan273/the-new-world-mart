@@ -37,6 +37,8 @@ export class CashierHands {
   private holdingItem = false;
   private uvLightOn = false;
   private laserFlashTimer = 0;
+  private idleDropY = -0.075;
+  private idleDropPitch = -0.045;
 
   constructor() {
     this.root.name = 'cashier_first_person_hands';
@@ -252,9 +254,19 @@ export class CashierHands {
       this.mixer.update(dt);
     }
 
+    // Relax arms lower during pure idle so POS $0.00 display & customer sightline stay wide open,
+    // while smoothly raising back to 0.0 whenever holding an item, aiming UV, or playing a one-shot clip!
+    const isPureIdle = !this.holdingItem && !this.uvLightOn && !this.oneShotActive;
+    const targetDropY = isPureIdle ? -0.075 : 0;
+    const targetDropPitch = isPureIdle ? -0.045 : 0;
+    const lerp = 1 - Math.exp(-10 * dt);
+    this.idleDropY += (targetDropY - this.idleDropY) * lerp;
+    this.idleDropPitch += (targetDropPitch - this.idleDropPitch) * lerp;
+
     // Gentle organic walk sway on the root viewmodel pivot
     const swayAmp = moving ? 0.011 : 0.0025;
     this.viewmodelPivot.position.x = Math.cos(bobPhase * 0.5) * swayAmp;
-    this.viewmodelPivot.position.y = -Math.abs(Math.sin(bobPhase)) * swayAmp;
+    this.viewmodelPivot.position.y = this.idleDropY - Math.abs(Math.sin(bobPhase)) * swayAmp;
+    this.viewmodelPivot.rotation.x = this.idleDropPitch;
   }
 }

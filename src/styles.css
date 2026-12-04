@@ -773,21 +773,23 @@ html, body, #app {
   z-index: 16;
 }
 
-/* When touch controls occupy bottom-right, shift quickbar to a slim compact strip under top toolbar */
+/* When touch controls occupy bottom-right (12..110px), dock quickbar cleanly right above touch-actions so top-right & 3D waypoint badge have 0 overlap */
 .touch-active .counter-quickbar {
-  top: 50px;
-  bottom: auto;
+  top: auto;
+  bottom: max(118px, calc(env(safe-area-inset-bottom) + 114px));
   right: max(12px, env(safe-area-inset-right));
   flex-direction: row;
   align-items: center;
   gap: 5px;
 }
 
+.touch-active .counter-quickbar .btn-uv-light,
+.touch-active .counter-quickbar .btn-polite-refusal,
 .touch-active .counter-quickbar .btn-reject-bell,
 .touch-active .counter-quickbar .hud-btn {
-  min-height: 32px;
-  padding: 4px 9px;
-  font-size: 11px;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 10.5px;
 }
 
 .btn-reject-bell {

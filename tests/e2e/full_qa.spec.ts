@@ -76,10 +76,10 @@ test.describe('PENGUIN MART · 企鹅便利店 V4.0 Gold Master - Full E2E QA', 
     const posAfter = await page.evaluate(() => window.__GAME_DEBUG__.getState().playerPos);
     expect(Math.hypot(posAfter.x - posBefore.x, posAfter.z - posBefore.z)).toBeGreaterThan(0.1);
 
-    // Open Redesigned 4-Card Visual Guide ([Tab]) in ZH and EN!
+    // Open Redesigned Diegetic Shift Clipboard ([Tab]) in ZH and EN!
     await page.keyboard.press('Tab');
     await expect(page.locator('#rulebook-modal')).toBeVisible();
-    expect(await page.locator('#rulebook-modal .rule-visual-card').count()).toBe(4);
+    expect(await page.locator('#rulebook-modal .clipboard-rules-list .clipboard-rule-row').count()).toBe(4);
     await page.waitForTimeout(250);
     await shot(page, '04_rulebook_cards_zh.png');
     await page.evaluate(() => window.__GAME_DEBUG__.setLocale('en'));
