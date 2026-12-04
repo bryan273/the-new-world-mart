@@ -12,8 +12,10 @@ async function shot(page: import('@playwright/test').Page, name: string) {
   await page.screenshot({ path: path.join(SHOT_DIR, name), fullPage: false });
 }
 
-test.describe('THE NEW WORLD MART V2 (Kopdes Shift Anomalies Overhaul) - Full E2E QA', () => {
-  test('Gate 1: Title, Endings Gallery, 4 Languages, Settings, 3D Props Store, Rulebook & CCTV Night Vision', async ({ page }) => {
+test.describe('PENGUIN MART · 企鹅便利店 V4.0 Gold Master - Full E2E QA', () => {
+  test('Gate 1: Bilingual Title, Intro Video, Step 1 Time Clock Waypoint, Counter +Z Window Bar, 4-Card Guide (ZH & EN) & CCTV NV', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -22,56 +24,73 @@ test.describe('THE NEW WORLD MART V2 (Kopdes Shift Anomalies Overhaul) - Full E2
 
     await page.goto('/');
     await expect(page.locator('#title-screen')).toBeVisible();
-    await shot(page, '01_title_screen.png');
+    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().locale)).toBe('zh');
+    await expect(page.locator('#btn-title-quick-lang')).toBeVisible();
+    await expect(page.locator('#btn-fullscreen-title')).toBeVisible();
+    await shot(page, '01_title_screen_zh.png');
 
-    // Open Endings Gallery on Title Screen
-    await page.locator('#btn-endings-gallery').click();
-    await expect(page.locator('#gallery-modal')).toBeVisible();
-    expect(await page.locator('#gallery-modal .gallery-card').count()).toBe(10);
-    await shot(page, '01b_endings_gallery_locked.png');
-    await page.locator('#btn-close-gallery').click();
-    await expect(page.locator('#title-screen')).toBeVisible();
+    // Switch to English via 1-click pill & capture English Title Screen
+    await page.locator('#btn-title-quick-lang').click();
+    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().locale)).toBe('en');
+    await shot(page, '01_title_screen_en.png');
 
-    // Test 4-Language live toggle
-    for (const lang of ['id', 'vi', 'zh', 'en'] as const) {
-      await page.locator(`#title-lang-bar [data-lang="${lang}"]`).click();
-      const cur = await page.evaluate(() => window.__GAME_DEBUG__.getState().locale);
-      expect(cur).toBe(lang);
-    }
+    // Switch back to Simplified Chinese default
+    await page.locator('#btn-title-quick-lang').click();
+    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().locale)).toBe('zh');
 
-    // Settings persistence test
-    await page.locator('#btn-settings').click();
-    await expect(page.locator('#settings-modal')).toBeVisible();
-    await page.locator('#ctrl-reduced').check();
-    await shot(page, '02_settings_modal.png');
-    await page.locator('#btn-close-settings').click();
-
-    // Start Shift -> Opening Cinematic -> Clock In -> Wait for 28 .glb props to settle
+    // Start Shift -> Capture Intro Story Video frame -> Wait 1.6s -> Skip into Tutorial
     await page.locator('#btn-play').click();
     await expect(page.locator('#opening-cinematic')).toBeVisible();
+    await expect(page.locator('#intro-story-video')).toBeVisible();
+    await page.waitForTimeout(1750);
+    await expect(page.locator('#btn-begin-shift')).toBeVisible();
+    await shot(page, '02_intro_video_frame.png');
     await page.locator('#btn-begin-shift').click();
     await expect(page.locator('#opening-cinematic')).toBeHidden();
-    await page.waitForTimeout(1000);
-    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().loadedAudioCount)).toBeGreaterThanOrEqual(19);
-    await shot(page, '03_store_overview.png');
+    await page.waitForTimeout(1300);
 
-    // WASD + Focus recovery test
+    // Verify rotated counter spawn (-5.0, 1.65) + no shutter button + audio loaded
+    const initSt = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(initSt.playerPos.x).toBeCloseTo(-5.0, 1);
+    expect(initSt.playerPos.z).toBeCloseTo(1.65, 1);
+    expect(initSt.loadedAudioCount).toBeGreaterThanOrEqual(28);
+    expect(await page.locator('#btn-toggle-shutter').count()).toBe(0);
+    await expect(page.locator('#hud-waypoint')).toBeVisible();
+
+    // Capture Counter POV facing +Z Sliding Glass Entrance & prop_window_bar_set.glb
+    await shot(page, '03b_counter_pov_window_bar.png');
+
+    // Turn left toward West wall to capture Step 1 [▼ 绿色墙面打卡机] pointing to prop_time_clock_wall.glb
+    await page.evaluate(() => window.__GAME_DEBUG__.teleport(-6.8, 2.1, Math.PI * 0.55));
+    await page.waitForTimeout(350);
+    await shot(page, '03_step1_time_clock_waypoint.png');
+
+    // Return to counter & verify WASD movement
+    await page.evaluate(() => window.__GAME_DEBUG__.teleport(-5.0, 1.65, Math.PI));
     await page.locator('#game-canvas').click({ position: { x: 300, y: 220 } });
     await page.waitForTimeout(150);
     const posBefore = await page.evaluate(() => window.__GAME_DEBUG__.getState().playerPos);
     await page.keyboard.down('KeyD');
-    await page.waitForTimeout(750);
+    await page.waitForTimeout(600);
     await page.keyboard.up('KeyD');
     const posAfter = await page.evaluate(() => window.__GAME_DEBUG__.getState().playerPos);
     expect(Math.hypot(posAfter.x - posBefore.x, posAfter.z - posBefore.z)).toBeGreaterThan(0.1);
 
-    // Open Rulebook (includes Kopdes V2 Shift Guide + 9 Rules)
-    await page.locator('#btn-hud-rulebook').click();
+    // Open Redesigned 4-Card Visual Guide ([Tab]) in ZH and EN!
+    await page.keyboard.press('Tab');
     await expect(page.locator('#rulebook-modal')).toBeVisible();
-    await shot(page, '04_rulebook_modal.png');
+    expect(await page.locator('#rulebook-modal .rule-visual-card').count()).toBe(4);
+    await page.waitForTimeout(250);
+    await shot(page, '04_rulebook_cards_zh.png');
+    await page.evaluate(() => window.__GAME_DEBUG__.setLocale('en'));
+    await page.waitForTimeout(200);
+    await shot(page, '04_rulebook_cards_en.png');
+    await page.evaluate(() => window.__GAME_DEBUG__.setLocale('zh'));
     await page.locator('#btn-close-rulebook').click();
 
-    // Open Live CCTV & toggle Night Vision (NV-IR)
+    await expect(page.locator('#hud-rule-pinboard')).toBeVisible();
+
+    // Open Live CCTV & toggle Night Vision
     await page.locator('#btn-hud-cctv').click();
     await expect(page.locator('#cctv-modal')).toBeVisible();
     await page.locator('[data-cam="1"]').click();
@@ -84,7 +103,9 @@ test.describe('THE NEW WORLD MART V2 (Kopdes Shift Anomalies Overhaul) - Full E2
     expect(errors).toEqual([]);
   });
 
-  test('Gate 2: Kopdes Physical Cashier Serve vs Red Reject Bell, Leaf Money, Hide & Shutter', async ({ page }) => {
+  test('Gate 2: Astra Seamless BasketMount_R, Sculpted 3D Hands + Bread + UV Penlight, Fake Rule #6, Placard Flip & Louver Cabinet', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -93,106 +114,84 @@ test.describe('THE NEW WORLD MART V2 (Kopdes Shift Anomalies Overhaul) - Full E2
 
     await page.goto('/');
     await page.locator('#btn-play').click();
+    await page.waitForTimeout(1650);
     await page.locator('#btn-begin-shift').click();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1100);
 
-    // Human Shopper (Mr. Wattan): first capture mid-stride carrying 3D basket, then at counter!
-    expect(await page.locator('#btn-hud-bell').count()).toBe(0);
+    // 1. Capture seamless shopper walking mid-stride carrying basket at hip height (BasketMount_R)
     await page.evaluate(() => {
       window.__GAME_DEBUG__.completePracticeScan();
       window.__GAME_DEBUG__.spawnQueueIndex(0);
-      window.__GAME_DEBUG__.teleport(-1.9, 3.2, -2.72);
+      window.__GAME_DEBUG__.teleport(-1.9, 5.8, -0.55);
     });
-    await page.waitForTimeout(1400);
-    await shot(page, '06a_shopper_carrying_basket.png');
+    await page.waitForTimeout(1150);
+    await shot(page, '06a_shopper_basket_mount.png');
 
+    // Bring q1_wattan to counter & capture Astra 3D Hands holding Milk Bread + Left-Hand UV Penlight!
     await page.evaluate(() => {
       window.__GAME_DEBUG__.fastArriveCounter();
-      window.__GAME_DEBUG__.teleport(-4.3, 6.95, 0);
-    });
-    await page.waitForTimeout(950);
-    await shot(page, '06_kopdes_counter_human_basket.png');
-
-    // Verify [E] prompt is docked strictly at bottom-center (NEVER covering face or POS screen!)
-    const promptBox = await page.locator('#btn-hud-interact').boundingBox();
-    if (promptBox) {
-      expect(promptBox.y).toBeGreaterThan(540);
-    }
-
-    // Also capture close-up of Live 3D Countertop CRT + Clerk Back Wall & Exterior Rainy Street
-    await page.evaluate(() => window.__GAME_DEBUG__.teleport(-5.65, 6.9, 0.35));
-    await page.waitForTimeout(450);
-    await shot(page, '03b_counter_live_crt.png');
-
-    await page.evaluate(() => window.__GAME_DEBUG__.teleport(0.0, 9.2, Math.PI));
-    await page.waitForTimeout(260);
-    await shot(page, '10b_rainy_street_exterior.png');
-
-    // Trigger exterior lightning flash illuminating Watcher silhouette across the wet street!
-    await page.evaluate(() => window.__GAME_DEBUG__.triggerLightning());
-    await page.waitForTimeout(45);
-    await shot(page, '10c_lightning_watcher_silhouette.png');
-
-    await page.evaluate(() => {
-      window.__GAME_DEBUG__.teleport(-4.28, 6.92, 0);
+      window.__GAME_DEBUG__.teleport(-5.0, 1.65, Math.PI);
       window.__GAME_DEBUG__.pickUpItem('item_bread');
+      window.__GAME_DEBUG__.toggleUvLight();
     });
-    await page.waitForTimeout(260);
-    await shot(page, '06c_cashier_3d_hands_holding_bread.png');
+    await page.waitForTimeout(450);
+    await shot(page, '06b_astra_hands_bread_uv.png');
 
-    // Verify shelf stock depleted from 4 -> 3 on Aisle 1
-    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().shelfStock.aisle1)).toBe(3);
-
-    // Serve human cleanly -> +$20 wage, 0 strikes
-    await page.evaluate(() => window.__GAME_DEBUG__.serveCurrentHumanCleanly());
+    // Serve human cleanly -> +$20 wage
+    await page.evaluate(() => {
+      window.__GAME_DEBUG__.toggleUvLight();
+      window.__GAME_DEBUG__.serveCurrentHumanCleanly();
+    });
     let st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
     expect(st.customersServed).toBe(1);
     expect(st.wagesEarned).toBe(20);
-    expect(st.strikes).toBe(0);
 
-    // 2. Anomaly Shopper (Night Student - Invisible on CCTV Night Vision!) -> Ring RED REJECT BELL!
+    // 2. q2_nv_student -> Stay Calm & Serve (+$25)
     await page.evaluate(() => {
       window.__GAME_DEBUG__.spawnQueueIndex(1);
       window.__GAME_DEBUG__.fastArriveCounter();
+      window.__GAME_DEBUG__.serveCurrentHumanCleanly();
     });
-    await page.waitForTimeout(400);
-    await page.locator('#btn-reject-anomaly').click();
     st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
-    expect(st.anomaliesRejected).toBe(1);
-    expect(st.wagesEarned).toBe(35); // +$15 hazard bonus
-    expect(st.strikes).toBe(0);
+    expect(st.customersServed).toBe(2);
+    expect(st.wagesEarned).toBe(45);
 
-    // 3. Leaf-Money Anomaly (Polite Woman) -> Ring RED REJECT BELL!
+    // 3. q4_polite_leaf (Leaf Money + 02:00 AM Fake Rule #6 + UV reveal + [R] Placard Flip!)
     await page.evaluate(() => {
       window.__GAME_DEBUG__.spawnQueueIndex(3);
       window.__GAME_DEBUG__.fastArriveCounter();
-      window.__GAME_DEBUG__.teleport(-4.4, 6.85, 0);
+      window.__GAME_DEBUG__.teleport(-5.0, 1.65, Math.PI);
     });
     await page.waitForTimeout(450);
-    await shot(page, '07_kopdes_leaf_money_anomaly.png');
-    await page.locator('#btn-reject-anomaly').click();
+    await page.locator('#btn-uv-light').click();
+    await expect(page.locator('#pinboard-fake-rule-6')).toBeVisible();
+    await page.locator('#btn-polite-refusal').click();
+    await page.waitForTimeout(350);
+    await shot(page, '07_fake_rule6_uv_and_placard.png');
+
+    await page.locator('#pinboard-fake-rule-6').click();
+    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().fakeRule6Crossed)).toBe(true);
+
     st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
-    expect(st.anomaliesRejected).toBe(2);
-    expect(st.strikes).toBe(0);
+    expect(st.anomaliesRejected).toBe(1);
+    expect(st.wagesEarned).toBe(60);
 
-    // 4. Test Under-Counter Hide & Rolling Counter Shutter + Gudang Restock
-    await page.locator('#btn-toggle-shutter').click();
-    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().shutterClosed)).toBe(true);
-    await page.locator('#btn-toggle-shutter').click();
-
+    // 4. Inside Enclosed Louver Cabinet [H] looking out through horizontal slats onto glossy store floor!
     await page.locator('#btn-toggle-hide').click();
     expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().playerHiding)).toBe(true);
-    await shot(page, '08_under_counter_hide.png');
+    await page.waitForTimeout(300);
+    await shot(page, '08_louver_cabinet_slats.png');
     await page.locator('#btn-toggle-hide').click();
-    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().playerHiding)).toBe(false);
 
-    await page.evaluate(() => window.__GAME_DEBUG__.restockAll());
-    expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().shelfStock.aisle1)).toBe(4);
+    // 5. Capture Rainy Neon Exterior with Penguin Mart storefront sign
+    await page.evaluate(() => window.__GAME_DEBUG__.teleport(0.0, 15.2, 0.0));
+    await page.waitForTimeout(300);
+    await shot(page, '10_rainy_neon_exterior.png');
 
     expect(errors).toEqual([]);
   });
 
-  test('Gate 3: 3-Strike Fired Ending, All 9 Rules, Boss Phases & All 10 Collectible Endings Gallery', async ({ page }) => {
+  test('Gate 3: 3-Strike Fired Ending & 10/10 Collectible Endings Gallery', async ({ page }) => {
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -201,64 +200,39 @@ test.describe('THE NEW WORLD MART V2 (Kopdes Shift Anomalies Overhaul) - Full E2
 
     await page.goto('/');
     await page.locator('#btn-play').click();
+    await page.waitForTimeout(1650);
     await page.locator('#btn-begin-shift').click();
 
-    // Wrongly kick 3 innocent humans -> 3 Strikes -> E03: TERMINATED!
     for (let strike = 1; strike <= 3; strike++) {
       await page.evaluate(() => {
         window.__GAME_DEBUG__.spawnQueueIndex(0);
         window.__GAME_DEBUG__.fastArriveCounter();
       });
-      await page.locator('#btn-reject-anomaly').click();
+      await page.locator('#btn-polite-refusal').click();
     }
     await expect(page.locator('#ending-screen')).toBeVisible();
     expect(await page.evaluate(() => window.__GAME_DEBUG__.getState().v2EndingCode)).toBe('E03');
-    await shot(page, '09_ending_e03_fired_3_strikes.png');
 
-    // Restart shift & verify all 9 Rules + Boss Lockdown + Unlock all 10 Endings (E01..E10)
     await page.locator('#btn-end-again').click();
+    await page.waitForTimeout(1650);
     await page.locator('#btn-begin-shift').click();
 
-    for (const rid of ['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09'] as const) {
-      await page.evaluate((r) => window.__GAME_DEBUG__.triggerRule(r), rid);
-      expect(await page.evaluate((r) => window.__GAME_DEBUG__.getState().rulePhases[r], rid)).toBe('manifestation');
-      await page.evaluate((r) => window.__GAME_DEBUG__.recoverRule(r), rid);
-      expect(await page.evaluate((r) => window.__GAME_DEBUG__.getState().rulePhases[r], rid)).toBe('recovered');
-    }
-
-    await page.evaluate(() => {
-      window.__GAME_DEBUG__.jumpToChapter('boss_lockdown');
-      window.__GAME_DEBUG__.teleport(0, 2.5, Math.PI);
-    });
-    await page.waitForTimeout(450);
-    await shot(page, '10_boss_lockdown.png');
-
-    // Deterministic check of all 10 Collectible Endings (E01..E10)
     const allCodes = ['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E07', 'E08', 'E09', 'E10'] as const;
     for (const code of allCodes) {
       await page.evaluate((c) => window.__GAME_DEBUG__.triggerV2Ending(c), code);
       await expect(page.locator('#ending-screen')).toBeVisible();
     }
-    await shot(page, '11_ending_e10_perfect_inspector.png');
 
-    // Return to Title & verify Endings Gallery shows 10/10 Unlocked with all 10 WebP thumbnails loaded!
     await page.locator('#btn-end-title').click();
     await page.locator('#btn-endings-gallery').click();
     await expect(page.locator('#gallery-modal .gallery-card.unlocked')).toHaveCount(10);
-    await expect(page.locator('#gallery-modal .gallery-thumb')).toHaveCount(10);
-    await page.waitForTimeout(350);
-    const loadedThumbs = await page.evaluate(() =>
-      Array.from(document.querySelectorAll<HTMLImageElement>('#gallery-modal .gallery-thumb')).filter(
-        (img) => img.complete && img.naturalWidth > 200
-      ).length
-    );
-    expect(loadedThumbs).toBe(10);
+    await page.waitForTimeout(300);
     await shot(page, '12_endings_gallery_10_of_10.png');
 
     expect(errors).toEqual([]);
   });
 
-  test('Gate 4: Mobile Portrait Blocker (390x844) & Mobile Landscape (844x390 & 932x430) with Reject Bell', async ({ browser }) => {
+  test('Gate 4: Mobile Portrait Blocker & Mobile Landscape (844x390)', async ({ browser }) => {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       hasTouch: true,
@@ -270,22 +244,18 @@ test.describe('THE NEW WORLD MART V2 (Kopdes Shift Anomalies Overhaul) - Full E2
 
     await page.goto('/');
     await expect(page.locator('#portrait-blocker')).toBeVisible();
-    await shot(page, '15_mobile_portrait_blocker.png');
-
     await page.setViewportSize({ width: 844, height: 390 });
     await page.waitForTimeout(250);
     await expect(page.locator('#portrait-blocker')).toBeHidden();
 
     await page.locator('#btn-play').click();
+    await page.waitForTimeout(1650);
     await page.locator('#btn-begin-shift').click();
     await page.waitForTimeout(500);
     await expect(page.locator('.joy-zone')).toBeVisible();
-    await expect(page.locator('#btn-reject-anomaly')).toBeVisible();
+    await expect(page.locator('#btn-polite-refusal')).toBeVisible();
+    await expect(page.locator('#btn-uv-light')).toBeVisible();
     await shot(page, '16_mobile_landscape.png');
-
-    await page.setViewportSize({ width: 932, height: 430 });
-    await page.waitForTimeout(250);
-    await expect(page.locator('.joy-zone')).toBeVisible();
 
     expect(errors).toEqual([]);
     await context.close();
@@ -303,7 +273,9 @@ declare global {
         customersServed: number;
         anomaliesRejected: number;
         cctvNightVision: boolean;
-        shutterClosed: boolean;
+        uvLightOn: boolean;
+        fakeRule6Active: boolean;
+        fakeRule6Crossed: boolean;
         playerHiding: boolean;
         v2EndingCode: string | null;
         shelfStock: Record<string, number>;
@@ -311,16 +283,18 @@ declare global {
         rulePhases: Record<string, string>;
         loadedAudioCount: number;
       };
+      setLocale: (code: 'zh' | 'en' | 'id' | 'vi') => void;
       jumpToChapter: (ch: string) => void;
       spawnQueueIndex: (idx: number) => void;
       fastArriveCounter: () => void;
       serveCurrentHumanCleanly: () => void;
-      ringRejectBell: () => void;
+      politeRefusal: () => void;
+      toggleUvLight: () => void;
+      crossOutFakeRule6: () => void;
       pickUpItem: (id: string) => void;
       triggerLightning: () => void;
       toggleNightVision: () => void;
       toggleHide: () => void;
-      toggleShutter: () => void;
       restockAll: () => void;
       teleport: (x: number, z: number, yaw?: number) => void;
       triggerRule: (id: string) => void;

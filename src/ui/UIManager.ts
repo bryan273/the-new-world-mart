@@ -4,10 +4,10 @@ import {
   LOCALE_LABELS,
   LocaleCode,
   onLocaleChange,
-  RuleId,
   setLocale,
   SUPPORTED_LOCALES,
 } from '../i18n';
+import { getPenguinEmblemSvg } from '../core/BrandConfig';
 import { applyPreset, GraphicsPreset, settingsStore, TouchMode } from '../core/Settings';
 import {
   ALL_V2_ENDINGS,
@@ -35,10 +35,14 @@ export interface UIActions {
   onDrop: () => void;
   onInspect: () => void;
   onRingBell: () => void;
-  onRejectBell: () => void;
-  onToggleShutter: () => void;
+  onPoliteRefusal: () => void;
+  onToggleUvLight: () => void;
   onToggleHide: () => void;
+  onToggleFullscreen: () => void;
   onToggleNightVision: () => void;
+  onCrossOutFakeRule6: () => void;
+  onIntroVideoStart: () => void;
+  onIntroVideoStop: () => void;
   onGiveChange: (amount: number) => void;
   onHandPackedBag: () => void;
   onOpenRulebook: () => void;
@@ -58,12 +62,18 @@ export class UIManager {
 
   // Persistent DOM layers
   private vignetteEl!: HTMLDivElement;
+  private uvGlowEl!: HTMLDivElement;
   private hudLayer!: HTMLDivElement;
   private clockEl!: HTMLDivElement;
   private statsRowEl!: HTMLDivElement;
   private objEl!: HTMLDivElement;
   private heldEl!: HTMLDivElement;
+  private pointerLockHintEl!: HTMLDivElement;
+  private waypointEl!: HTMLDivElement;
+  private pinboardEl!: HTMLDivElement;
+  private pinboardExpanded = false;
   private quickbarEl!: HTMLDivElement;
+  private meterEl!: HTMLDivElement;
   private changeStripEl!: HTMLDivElement;
   private crosshairEl!: HTMLDivElement;
   private promptBtn!: HTMLButtonElement;
@@ -97,6 +107,8 @@ export class UIManager {
   private lastSnapshot: ShiftSnapshot | null = null;
   private hasCheckpoint = false;
   private subtitleTimer: number | null = null;
+  private introTimers: number[] = [];
+  private pointerLocked = false;
 
   constructor(root: HTMLElement, actions: UIActions) {
     this.root = root;
@@ -105,7 +117,23 @@ export class UIManager {
 
     onLocaleChange(() => this.refreshCurrentView());
     settingsStore.subscribe(() => this.applySettingsToUi());
+    document.addEventListener('fullscreenchange', () => this.updateHudLabels());
     this.applySettingsToUi();
+  }
+
+  private isFullscreen(): boolean {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+  private renderQuickLangToggleHtml(): string {
+    const isZh = getLocale() === 'zh';
+    return `<span class="${isZh ? 'active-lang' : 'inactive-lang'}">简体中文</span><span style="opacity:0.45">|</span><span class="${!isZh ? 'active-lang' : 'inactive-lang'}">EN</span>`;
+  }
+
+  private toggleQuickLang(): void {
+    const next: LocaleCode = getLocale() === 'zh' ? 'en' : 'zh';
+    setLocale(next);
   }
 
   private buildBaseLayers(): void {
@@ -114,6 +142,10 @@ export class UIManager {
     this.vignetteEl = document.createElement('div');
     this.vignetteEl.className = 'horror-vignette';
     this.root.appendChild(this.vignetteEl);
+
+    this.uvGlowEl = document.createElement('div');
+    this.uvGlowEl.className = 'uv-edge-glow hidden';
+    this.root.appendChild(this.uvGlowEl);
 
     // HUD Layer
     this.hudLayer = document.createElement('div');
@@ -138,6 +170,8 @@ export class UIManager {
     const toolbar = document.createElement('div');
     toolbar.className = 'hud-toolbar';
     toolbar.innerHTML = `
+      <button class="lang-quick-pill" data-act="quick-lang" id="btn-hud-lang"></button>
+      <button class="hud-btn" data-act="fullscreen" id="btn-fullscreen"></button>
       <button class="hud-btn" data-act="rulebook" id="btn-hud-rulebook"></button>
       <button class="hud-btn" data-act="cctv" id="btn-hud-cctv"></button>
       <button class="hud-btn" data-act="pause" id="btn-hud-pause">⚙</button>
@@ -147,12 +181,29 @@ export class UIManager {
       if (!btn) return;
       this.actions.onUserGesture();
       const act = btn.getAttribute('data-act');
+      if (act === 'quick-lang') this.toggleQuickLang();
+      if (act === 'fullscreen') this.actions.onToggleFullscreen();
       if (act === 'rulebook') this.actions.onOpenRulebook();
       if (act === 'cctv') this.actions.onOpenCctv();
       if (act === 'pause') this.openPause();
     });
 
     topBar.append(leftBox, toolbar);
+
+    // Desktop Pointer-Lock Hint Pill
+    this.pointerLockHintEl = document.createElement('div');
+    this.pointerLockHintEl.className = 'pointer-lock-hint hidden';
+    this.pointerLockHintEl.id = 'pointer-lock-hint';
+
+    // 3D Screen-Space Waypoint Arrow
+    this.waypointEl = document.createElement('div');
+    this.waypointEl.className = 'waypoint-marker hidden';
+    this.waypointEl.id = 'hud-waypoint';
+
+    // Always-on Upper-Right HUD Rule Pinboard
+    this.pinboardEl = document.createElement('div');
+    this.pinboardEl.className = 'hud-rule-pinboard hidden';
+    this.pinboardEl.id = 'hud-rule-pinboard';
 
     this.crosshairEl = document.createElement('div');
     this.crosshairEl.className = 'crosshair';
@@ -178,28 +229,33 @@ export class UIManager {
     this.subtitleEl = document.createElement('div');
     this.subtitleEl.className = 'subtitle-bar hidden';
 
-    // Kopdes V2 Counter Quickbar (Reject Anomaly Bell, Shutter, Hide)
+    // V4.0 Rules-Horror Counter Quickbar: [V] UV Light, [R] Polite Refusal, [H] Hide Cabinet
     this.quickbarEl = document.createElement('div');
     this.quickbarEl.className = 'counter-quickbar';
     this.quickbarEl.innerHTML = `
-      <button class="btn-reject-bell" id="btn-reject-anomaly"></button>
-      <button class="hud-btn" id="btn-toggle-shutter"></button>
+      <button class="btn-uv-light" id="btn-uv-light"></button>
+      <button class="btn-polite-refusal" id="btn-polite-refusal"></button>
       <button class="hud-btn" id="btn-toggle-hide"></button>
     `;
-    this.quickbarEl.querySelector('#btn-reject-anomaly')?.addEventListener('click', () => {
+    this.quickbarEl.querySelector('#btn-uv-light')?.addEventListener('click', () => {
       this.actions.onUserGesture();
-      this.actions.onRejectBell();
+      this.actions.onToggleUvLight();
     });
-    this.quickbarEl.querySelector('#btn-toggle-shutter')?.addEventListener('click', () => {
+    this.quickbarEl.querySelector('#btn-polite-refusal')?.addEventListener('click', () => {
       this.actions.onUserGesture();
-      this.actions.onToggleShutter();
+      this.actions.onPoliteRefusal();
     });
     this.quickbarEl.querySelector('#btn-toggle-hide')?.addEventListener('click', () => {
       this.actions.onUserGesture();
       this.actions.onToggleHide();
     });
 
-    // Kopdes V2 Register Change & Hand-Bag Strip
+    // Composure / Hold-Breath Meter Strip
+    this.meterEl = document.createElement('div');
+    this.meterEl.className = 'meter-strip hidden';
+    this.meterEl.id = 'hud-meter-strip';
+
+    // Register Change & Hand-Bag Strip
     this.changeStripEl = document.createElement('div');
     this.changeStripEl.className = 'change-strip hidden';
     this.changeStripEl.id = 'change-strip';
@@ -233,23 +289,26 @@ export class UIManager {
       this.actions.onUserGesture();
       this.actions.onDrop();
     });
-    const inspectBtn = document.createElement('button');
-    inspectBtn.className = 'touch-action-small';
-    inspectBtn.id = 'btn-touch-inspect';
-    inspectBtn.addEventListener('click', () => {
+    const uvTouchBtn = document.createElement('button');
+    uvTouchBtn.className = 'touch-action-small';
+    uvTouchBtn.id = 'btn-touch-uv';
+    uvTouchBtn.addEventListener('click', () => {
       this.actions.onUserGesture();
-      this.actions.onInspect();
+      this.actions.onToggleUvLight();
     });
-    subRow.append(dropBtn, inspectBtn);
+    subRow.append(dropBtn, uvTouchBtn);
     touchActions.append(this.touchInteractBtn, subRow);
     this.touchLayer.append(joyZone, touchActions);
 
     const bottomCenterStack = document.createElement('div');
     bottomCenterStack.className = 'hud-bottom-center';
-    bottomCenterStack.append(this.changeStripEl, this.promptBtn, this.subtitleEl);
+    bottomCenterStack.append(this.meterEl, this.changeStripEl, this.promptBtn, this.subtitleEl);
 
     this.hudLayer.append(
       topBar,
+      this.pointerLockHintEl,
+      this.waypointEl,
+      this.pinboardEl,
       this.quickbarEl,
       this.crosshairEl,
       this.alertEl,
@@ -320,26 +379,115 @@ export class UIManager {
     zone.addEventListener('pointercancel', reset);
   }
 
+  public setPointerLocked(locked: boolean): void {
+    this.pointerLocked = locked;
+    this.updatePointerLockHint();
+  }
+
+  private updatePointerLockHint(): void {
+    const isCoarse =
+      window.matchMedia('(pointer: coarse)').matches ||
+      (window.innerWidth <= 960 && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
+    const show = !this.pointerLocked && !isCoarse && this.activeModal === 'none' && !this.hudLayer.classList.contains('hidden');
+    this.pointerLockHintEl.classList.toggle('hidden', !show);
+    if (show) {
+      this.pointerLockHintEl.textContent = getDict().v4.pointerLockHint;
+    }
+  }
+
+  public updateWaypoint(
+    screenX: number,
+    screenY: number,
+    label: string,
+    distMeters: number,
+    visible: boolean
+  ): void {
+    if (!visible || this.activeModal !== 'none') {
+      this.waypointEl.classList.add('hidden');
+      return;
+    }
+    const clampedX = Math.max(88, Math.min(window.innerWidth - 88, screenX));
+    const clampedY = Math.max(82, Math.min(window.innerHeight - 135, screenY));
+    this.waypointEl.style.left = `${clampedX.toFixed(0)}px`;
+    this.waypointEl.style.top = `${clampedY.toFixed(0)}px`;
+    this.waypointEl.textContent = `▼ ${label} · ${distMeters.toFixed(1)}m`;
+    this.waypointEl.classList.remove('hidden');
+  }
+
+  private renderRulePinboard(snapshot: ShiftSnapshot, activeTellIdx: number): void {
+    const show = snapshot.rulesPinned || snapshot.chapter !== 'tutorial';
+    this.pinboardEl.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const d = getDict();
+    const rules = d.v4.pinboardRules;
+    const fake6Html = snapshot.fakeRule6Active
+      ? `<div class="pinboard-item fake-rule-6 ${snapshot.uvLightOn && !snapshot.fakeRule6Crossed ? 'uv-exposed' : ''} ${snapshot.fakeRule6Crossed ? 'crossed' : ''}" id="pinboard-fake-rule-6">
+          <div><b>⚠ ${d.v4.fakeRule6Text}</b></div>
+          ${snapshot.uvLightOn && !snapshot.fakeRule6Crossed ? `<div style="color:#e9d5ff;font-weight:900;margin-top:2px">🔦 ${d.v4.fakeRule6UvHint}</div>` : ''}
+        </div>`
+      : '';
+
+    this.pinboardEl.innerHTML = `
+      <div class="pinboard-header">
+        <span class="pinboard-title">📋 ${d.v4.pinboardTitle}</span>
+        <button class="pinboard-toggle-btn" id="btn-pinboard-toggle">${d.v4.pinboardToggle} ${this.pinboardExpanded ? '▲' : '▼'}</button>
+      </div>
+      <div class="pinboard-list">
+        ${rules
+          .map(
+            (r, i) => `
+          <div class="pinboard-item ${i === activeTellIdx ? 'glow-active' : ''}" style="border-left-color:${r.color}">
+            <div><span style="margin-right:4px">${r.icon}</span><b>${r.short}</b></div>
+            ${this.pinboardExpanded ? `<div class="pinboard-detail">${r.detail}</div>` : ''}
+          </div>
+        `
+          )
+          .join('')}
+        ${fake6Html}
+      </div>
+    `;
+
+    this.pinboardEl.querySelector('#btn-pinboard-toggle')?.addEventListener('click', () => {
+      this.pinboardExpanded = !this.pinboardExpanded;
+      if (this.lastSnapshot) this.renderRulePinboard(this.lastSnapshot, activeTellIdx);
+    });
+    this.pinboardEl.querySelector('#pinboard-fake-rule-6')?.addEventListener('click', () => {
+      if (this.lastSnapshot?.uvLightOn && !this.lastSnapshot.fakeRule6Crossed) {
+        this.actions.onCrossOutFakeRule6();
+      }
+    });
+  }
+
   private updateHudLabels(): void {
     const d = getDict();
+    const langBtn = this.hudLayer.querySelector('#btn-hud-lang');
+    const fsBtn = this.hudLayer.querySelector('#btn-fullscreen');
     const rb = this.hudLayer.querySelector('#btn-hud-rulebook');
     const cc = this.hudLayer.querySelector('#btn-hud-cctv');
-    const bl = this.hudLayer.querySelector('#btn-hud-bell');
     const dr = this.hudLayer.querySelector('#btn-touch-drop');
-    const ins = this.hudLayer.querySelector('#btn-touch-inspect');
+    const uvT = this.hudLayer.querySelector('#btn-touch-uv');
+
+    if (langBtn) langBtn.innerHTML = this.renderQuickLangToggleHtml();
+    if (fsBtn) fsBtn.textContent = `⛶ ${this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn}`;
     if (rb) rb.textContent = `[Tab] ${d.hud.rulebook}`;
     if (cc) cc.textContent = `[C] ${d.hud.cctv}`;
-    if (bl) bl.textContent = d.hud.bell;
     if (dr) dr.textContent = d.hud.drop;
-    if (ins) ins.textContent = d.hud.inspect;
-    const rej = this.quickbarEl?.querySelector('#btn-reject-anomaly');
-    const shu = this.quickbarEl?.querySelector('#btn-toggle-shutter');
+    if (uvT) uvT.textContent = 'UV [V]';
+
+    const uvBtn = this.quickbarEl?.querySelector('#btn-uv-light');
+    const polBtn = this.quickbarEl?.querySelector('#btn-polite-refusal');
     const hid = this.quickbarEl?.querySelector('#btn-toggle-hide');
-    if (rej) rej.textContent = `🔔 ${d.v2.hud.rejectBellBtn}`;
-    if (shu) shu.textContent = d.v2.hud.shutterBtn;
-    if (hid) hid.textContent = this.lastSnapshot?.playerHiding ? d.v2.hud.unhideBtn : d.v2.hud.hideBtn;
+    if (uvBtn) {
+      uvBtn.textContent = `🔦 ${this.lastSnapshot?.uvLightOn ? d.v4.uvLightOn : d.v4.uvLightBtn}`;
+      uvBtn.classList.toggle('active', Boolean(this.lastSnapshot?.uvLightOn));
+    }
+    if (polBtn) polBtn.textContent = `🙇 ${d.v4.politeRefusalBtn}`;
+    if (hid) hid.textContent = `🚪 ${this.lastSnapshot?.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn}`;
+
     this.touchInteractBtn.textContent = d.hud.interact;
     this.mashBtn.textContent = d.hud.escapeMash;
+    this.updatePointerLockHint();
 
     this.portraitOverlay.innerHTML = `
       <div class="portrait-icon">📱↻</div>
@@ -358,6 +506,7 @@ export class UIManager {
     const showTouch = s.touchMode === 'on' || (s.touchMode === 'auto' && isCoarse);
     this.touchLayer.classList.toggle('hidden', !showTouch);
     this.hudLayer.classList.toggle('touch-active', showTouch);
+    this.updatePointerLockHint();
   }
 
   public setPortraitBlocked(blocked: boolean): void {
@@ -378,14 +527,18 @@ export class UIManager {
 
   public setHudVisible(visible: boolean): void {
     this.hudLayer.classList.toggle('hidden', !visible);
+    this.updatePointerLockHint();
   }
+
+  private lastPinboardSignature = '';
 
   public updateHud(
     snapshot: ShiftSnapshot,
     objectiveText: string,
     heldLabel: string | null,
     promptLabel: string | null,
-    checkoutMode: 'none' | 'change' | 'hand_bag' = 'none'
+    checkoutMode: 'none' | 'change' | 'hand_bag' = 'none',
+    activeTellIdx = -1
   ): void {
     this.lastSnapshot = snapshot;
     const d = getDict();
@@ -400,9 +553,45 @@ export class UIManager {
       <span class="hud-wage">${d.v2.hud.wage}: $${snapshot.wagesEarned.toFixed(2)}</span>
     `;
 
+    // Update quickbar toggles
+    const uvBtn = this.quickbarEl?.querySelector('#btn-uv-light');
+    if (uvBtn) {
+      uvBtn.textContent = `🔦 ${snapshot.uvLightOn ? d.v4.uvLightOn : d.v4.uvLightBtn}`;
+      uvBtn.classList.toggle('active', snapshot.uvLightOn);
+    }
     const hidBtn = this.quickbarEl?.querySelector('#btn-toggle-hide');
     if (hidBtn) {
-      hidBtn.textContent = snapshot.playerHiding ? d.v2.hud.unhideBtn : d.v2.hud.hideBtn;
+      hidBtn.textContent = `🚪 ${snapshot.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn}`;
+    }
+
+    this.uvGlowEl.classList.toggle('hidden', !snapshot.uvLightOn);
+
+    // Re-render always-on HUD Rule Pinboard only when state changes
+    const pinSig = `${getLocale()}|${snapshot.rulesPinned}|${snapshot.chapter}|${snapshot.uvLightOn}|${snapshot.fakeRule6Active}|${snapshot.fakeRule6Crossed}|${activeTellIdx}|${this.pinboardExpanded}`;
+    if (pinSig !== this.lastPinboardSignature) {
+      this.lastPinboardSignature = pinSig;
+      this.renderRulePinboard(snapshot, activeTellIdx);
+    }
+
+    // Composure or Hold-Breath Meter
+    if (snapshot.playerHiding) {
+      this.meterEl.classList.remove('hidden');
+      const pct = Math.max(0, Math.min(100, snapshot.breathStamina));
+      const color = snapshot.holdingBreath ? '#6ce6f2' : '#45ff9a';
+      this.meterEl.innerHTML = `
+        <span style="color:${color}">${snapshot.holdingBreath ? d.v4.breathHolding : d.v4.holdBreathHint}</span>
+        <div class="meter-track"><div class="meter-fill" style="width:${pct.toFixed(0)}%;background:${color}"></div></div>
+      `;
+    } else if (snapshot.composure < 98) {
+      this.meterEl.classList.remove('hidden');
+      const pct = Math.max(0, Math.min(100, snapshot.composure));
+      const color = pct < 40 ? '#ff4d5a' : '#f2cf46';
+      this.meterEl.innerHTML = `
+        <span style="color:${color}">💓 ${d.v4.composureLabel} ${pct.toFixed(0)}%</span>
+        <div class="meter-track"><div class="meter-fill" style="width:${pct.toFixed(0)}%;background:${color}"></div></div>
+      `;
+    } else {
+      this.meterEl.classList.add('hidden');
     }
 
     this.objEl.textContent = `${d.hud.objectiveLabel}: ${objectiveText}`;
@@ -414,9 +603,9 @@ export class UIManager {
         this.changeStripEl.setAttribute('data-mode', 'change');
         this.changeStripEl.innerHTML = `
           <span style="font-size:12px;color:var(--gold);font-weight:700">${d.v2.hud.selectChange}</span>
-          <button class="hud-btn" data-chg="0">${d.v2.hud.exactBtn}</button>
-          <button class="hud-btn" data-chg="5">${d.v2.hud.change5Btn}</button>
-          <button class="hud-btn" data-chg="10">${d.v2.hud.change10Btn}</button>
+          <button class="hud-btn" data-chg="0">[1] ${d.v2.hud.exactBtn}</button>
+          <button class="hud-btn" data-chg="5">[2] ${d.v2.hud.change5Btn}</button>
+          <button class="hud-btn" data-chg="10">[3] ${d.v2.hud.change10Btn}</button>
         `;
         this.changeStripEl.querySelectorAll('[data-chg]').forEach((el) => {
           el.addEventListener('click', () => {
@@ -430,7 +619,7 @@ export class UIManager {
       if (this.changeStripEl.getAttribute('data-mode') !== 'hand_bag') {
         this.changeStripEl.setAttribute('data-mode', 'hand_bag');
         this.changeStripEl.innerHTML = `
-          <button class="btn btn-primary" id="btn-hand-packed-bag">${d.v2.hud.handBagBtn}</button>
+          <button class="btn btn-primary" id="btn-hand-packed-bag">[E] ${d.v2.hud.handBagBtn}</button>
         `;
         this.changeStripEl.querySelector('#btn-hand-packed-bag')?.addEventListener('click', () => {
           this.actions.onUserGesture();
@@ -460,9 +649,10 @@ export class UIManager {
       this.touchInteractBtn.textContent = d.hud.interact;
     }
 
-    // Subtle horror vignette based on awareness & hands dirty (clamped under reducedIntensity)
-    const maxVig = settingsStore.get().reducedIntensity ? 0.22 : 0.52;
-    const redAlpha = Math.min(maxVig, snapshot.awareness * 0.06 + (snapshot.handsDirty ? 0.2 : 0));
+    // Subtle horror vignette based on awareness & composure
+    const maxVig = settingsStore.get().reducedIntensity ? 0.22 : 0.54;
+    const composureRed = Math.max(0, (100 - snapshot.composure) / 100) * 0.45;
+    const redAlpha = Math.min(maxVig, snapshot.awareness * 0.06 + (snapshot.handsDirty ? 0.2 : 0) + composureRed);
     this.vignetteEl.style.boxShadow =
       redAlpha > 0.02 ? `inset 0 0 110px rgba(145, 16, 24, ${redAlpha.toFixed(2)})` : 'none';
   }
@@ -501,13 +691,20 @@ export class UIManager {
     return this.activeModal !== 'none';
   }
 
+  private clearIntroTimers(): void {
+    for (const id of this.introTimers) window.clearTimeout(id);
+    this.introTimers = [];
+  }
+
   public closeModal(): void {
+    this.clearIntroTimers();
     this.activeModal = 'none';
     this.currentChoice = null;
     this.cctvCanvas = null;
     this.cctvAnomalyEl = null;
     this.modalHost.innerHTML = '';
     this.actions.onOverlayStateChange(false);
+    this.updatePointerLockHint();
   }
 
   public showTitle(hasCheckpoint: boolean): void {
@@ -516,11 +713,20 @@ export class UIManager {
     this.setHudVisible(false);
     this.actions.onOverlayStateChange(true);
     const d = getDict();
-    const curLang = getLocale();
 
     this.modalHost.innerHTML = `
+      <div class="title-top-controls">
+        <button class="lang-quick-pill" id="btn-title-quick-lang">${this.renderQuickLangToggleHtml()}</button>
+        <button class="hud-btn" id="btn-fullscreen-title">⛶ ${this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn}</button>
+      </div>
       <div class="title-screen" id="title-screen">
-        <div class="title-eyebrow">${d.titleScreen.open24Hours}</div>
+        <div class="title-brand-row">
+          ${getPenguinEmblemSvg(46)}
+          <div>
+            <div class="title-eyebrow" style="margin-bottom:2px">${d.v4.branchTag}</div>
+            <div style="font-size:12px;color:var(--gold);font-weight:700">${getLocale() === 'zh' ? '14号夜班店员 · 林默 · 00:00 - 06:00' : 'CLERK #14 · LIN MO · 00:00 - 06:00'}</div>
+          </div>
+        </div>
         <h1 class="title-main">${d.titleScreen.title}</h1>
         <p class="title-sub">${d.titleScreen.subtitle}</p>
         <div class="title-actions">
@@ -529,16 +735,18 @@ export class UIManager {
           <button class="btn" id="btn-endings-gallery">${d.v2.hud.endingsBtn} (${getUnlockedEndings().length}/10)</button>
           <button class="btn" id="btn-settings">${d.titleScreen.settings}</button>
         </div>
-        <div class="lang-bar" id="title-lang-bar">
-          ${SUPPORTED_LOCALES.map(
-            (code) =>
-              `<button class="lang-pill ${code === curLang ? 'active' : ''}" data-lang="${code}">${LOCALE_LABELS[code]}</button>`
-          ).join('')}
-        </div>
-        <p style="margin-top:16px;font-size:12px;color:var(--muted)">${d.titleScreen.controlsHint}</p>
+        <p style="margin-top:12px;font-size:12px;color:var(--muted)">${d.titleScreen.controlsHint}</p>
       </div>
     `;
 
+    this.modalHost.querySelector('#btn-title-quick-lang')?.addEventListener('click', () => {
+      this.actions.onUserGesture();
+      this.toggleQuickLang();
+    });
+    this.modalHost.querySelector('#btn-fullscreen-title')?.addEventListener('click', () => {
+      this.actions.onUserGesture();
+      this.actions.onToggleFullscreen();
+    });
     this.modalHost.querySelector('#btn-play')?.addEventListener('click', () => {
       this.actions.onUserGesture();
       this.actions.onStartNewShift();
@@ -555,39 +763,80 @@ export class UIManager {
       this.actions.onUserGesture();
       this.openEndingsGallery();
     });
-    this.modalHost.querySelectorAll('.lang-pill').forEach((el) => {
-      el.addEventListener('click', () => {
-        const lang = el.getAttribute('data-lang') as LocaleCode;
-        setLocale(lang);
-      });
-    });
   }
 
   public showOpeningCinematic(onComplete: () => void): void {
+    this.clearIntroTimers();
     this.activeModal = 'opening';
     this.setHudVisible(false);
     this.actions.onOverlayStateChange(true);
     const d = getDict();
 
     this.modalHost.innerHTML = `
-      <div class="cinematic-overlay" id="opening-cinematic">
-        <div style="color:var(--cyan);font-family:monospace;font-size:14px;letter-spacing:0.2em;margin-bottom:10px">${d.opening.timestamp} · ${d.opening.storeName}</div>
-        <p style="max-width:600px;font-size:18px;margin:8px 0 18px">"${d.opening.innerVoice}"</p>
-        <div class="setting-group" style="max-width:600px;text-align:left;margin-bottom:18px">
-          <div style="margin-bottom:6px"><b style="color:var(--cyan)">${d.speakers.mrVale}:</b> "${d.opening.valeCall1}"</div>
-          <div style="margin-bottom:6px"><b style="color:var(--gold)">${d.speakers.player}:</b> "${d.opening.playerReply1}"</div>
-          <div><b style="color:var(--cyan)">${d.speakers.mrVale}:</b> "${d.opening.valeCall2}"</div>
-        </div>
-        <button class="btn btn-primary" id="btn-begin-shift">${d.hud.clockIn}</button>
+      <div class="intro-video-overlay" id="opening-cinematic">
+        <video class="intro-video-el" id="intro-story-video" src="./media/intro_story.mp4" playsinline muted autoplay preload="auto"></video>
+        <div class="intro-video-sub" id="intro-video-sub">${d.v4.introSubtitles[0]}</div>
+        <button class="btn btn-primary intro-skip-btn hidden" id="btn-begin-shift">${d.v4.skipIntroBtn}</button>
       </div>
     `;
 
-    this.modalHost.querySelector('#btn-begin-shift')?.addEventListener('click', () => {
-      this.actions.onUserGesture();
+    const videoEl = this.modalHost.querySelector('#intro-story-video') as HTMLVideoElement | null;
+    const subEl = this.modalHost.querySelector('#intro-video-sub') as HTMLDivElement | null;
+    const skipBtn = this.modalHost.querySelector('#btn-begin-shift') as HTMLButtonElement | null;
+
+    let finished = false;
+    const finishIntro = () => {
+      if (finished) return;
+      finished = true;
+      this.clearIntroTimers();
+      this.actions.onIntroVideoStop();
+      try {
+        videoEl?.pause();
+      } catch {
+        // Ignore
+      }
       this.closeModal();
       this.setHudVisible(true);
       onComplete();
+    };
+
+    skipBtn?.addEventListener('click', () => {
+      this.actions.onUserGesture();
+      finishIntro();
     });
+
+    this.actions.onIntroVideoStart();
+
+    // Reveal [跳过剧情 / Skip] after 1.5s
+    this.introTimers.push(
+      window.setTimeout(() => {
+        skipBtn?.classList.remove('hidden');
+      }, 1500)
+    );
+
+    // Synced subtitle beats across 15s intro video
+    this.introTimers.push(
+      window.setTimeout(() => {
+        if (subEl) subEl.textContent = getDict().v4.introSubtitles[1];
+      }, 5000)
+    );
+    this.introTimers.push(
+      window.setTimeout(() => {
+        if (subEl) subEl.textContent = getDict().v4.introSubtitles[2];
+      }, 10000)
+    );
+    // Safety auto-complete at 16.2s in case video ended event is missed in headless browser
+    this.introTimers.push(window.setTimeout(() => finishIntro(), 16200));
+
+    if (videoEl) {
+      videoEl.addEventListener('ended', () => finishIntro());
+      videoEl.addEventListener('error', () => {
+        skipBtn?.classList.remove('hidden');
+      });
+      videoEl.play().catch(() => {
+        skipBtn?.classList.remove('hidden');
+      });
+    }
   }
 
   public openSettings(returnTo: 'title' | 'pause' | 'none' = 'none'): void {
@@ -775,11 +1024,16 @@ export class UIManager {
     this.activeModal = 'rulebook';
     this.actions.onOverlayStateChange(true);
     const d = getDict();
-    const ids: RuleId[] = ['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09'];
+    const cardUrls = [
+      './media/rule_card_01.webp',
+      './media/rule_card_02.webp',
+      './media/rule_card_03.webp',
+      './media/rule_card_04.webp',
+    ];
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="rulebook-modal">
-        <div class="modal-card">
+        <div class="modal-card" style="max-width:860px">
           <div class="modal-header">
             <div>
               <h2 class="modal-title">${d.rulebookUi.title}</h2>
@@ -792,26 +1046,21 @@ export class UIManager {
               ? `<div class="rule-item scrambled" style="margin-bottom:12px"><b>${d.rulebookUi.corruptedBanner}</b></div>`
               : `<div style="font-size:12px;color:var(--green);margin-bottom:10px">${d.rulebookUi.verifiedStamp}</div>`
           }
-          <div class="setting-group" style="margin-bottom:12px">
-            <h4>${d.v2.guide.header}</h4>
-            <div style="font-size:12px;color:var(--ink);margin-bottom:6px">
-              ${d.v2.guide.serveSteps.map((s) => `<div>• ${s}</div>`).join('')}
-            </div>
-            <div style="font-size:12px;color:#ffb8b8;margin-bottom:6px">
-              ${d.v2.guide.anomalyTells.map((s) => `<div>⚠ ${s}</div>`).join('')}
-            </div>
-            <div style="font-size:12px;color:var(--gold)">
-              ${d.v2.guide.nightRules.map((s) => `<div>★ ${s}</div>`).join('')}
-            </div>
+          <div class="rule-cards-grid">
+            ${d.v4.ruleCards
+              .map(
+                (card, idx) => `
+              <div class="rule-visual-card">
+                <img src="${cardUrls[idx]}" alt="${card.title}" loading="lazy" />
+                <div class="rule-visual-card-body">
+                  <div class="rule-visual-card-title">${card.title}</div>
+                  <div class="rule-visual-card-caption">${card.caption}</div>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
           </div>
-          ${ids
-            .map((id) => {
-              const r = d.rules[id];
-              return `<div class="rule-item ${scrambled ? 'scrambled' : ''}">
-                <b style="color:var(--cyan)">${r.number}.</b> ${scrambled ? r.corruptedText : r.printedText}
-              </div>`;
-            })
-            .join('')}
         </div>
       </div>
     `;
@@ -1122,6 +1371,7 @@ export class UIManager {
   }
 
   private refreshCurrentView(): void {
+    this.lastPinboardSignature = '';
     this.updateHudLabels();
     if (this.activeModal === 'title') this.showTitle(this.hasCheckpoint);
     else if (this.activeModal === 'gallery') this.openEndingsGallery();

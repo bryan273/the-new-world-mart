@@ -22,16 +22,16 @@ export type {
   V2EndingEntry,
 } from './types';
 
-export const STORAGE_KEY = 'nwm_lang';
+export const STORAGE_KEY = 'pm_lang_v4';
 
 export const LOCALE_LABELS: Record<LocaleCode, string> = {
+  zh: '简体中文',
   en: 'English',
   id: 'Bahasa Indonesia',
   vi: 'Tiếng Việt',
-  zh: '简体中文',
 };
 
-export const SUPPORTED_LOCALES: readonly LocaleCode[] = ['en', 'id', 'vi', 'zh'] as const;
+export const SUPPORTED_LOCALES: readonly LocaleCode[] = ['zh', 'en', 'id', 'vi'] as const;
 
 const DICTS: Record<LocaleCode, LocaleDict> = {
   en,
@@ -59,7 +59,7 @@ function readStoredLocale(): LocaleCode {
   } catch {
     // Ignore storage access errors in restricted iframes.
   }
-  return 'en';
+  return 'zh';
 }
 
 function writeStoredLocale(code: LocaleCode): void {

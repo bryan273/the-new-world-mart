@@ -2,13 +2,13 @@ import type { LocaleDict } from './types';
 
 export const en: LocaleDict = {
   titleScreen: {
-    title: 'THE NEW WORLD MART',
-    subtitle: 'Overnight Shift: 00:00 to 06:00. Follow the printed rules.',
+    title: 'PENGUIN MART · 企鹅便利店',
+    subtitle: 'Midnight Shift: 00:00 to 06:00. Follow the printed rules and trust UV light.',
     play: 'Start Night Shift',
     continueShift: 'Continue Shift',
     settings: 'Settings',
-    controlsHint: 'WASD Move | Mouse / Drag Look | E Interact | Tab Rulebook | Shift Run',
-    open24Hours: 'THE NEW WORLD MART · OPEN 24 HOURS',
+    controlsHint: 'WASD Move | Mouse Look | E Interact | V UV Penlight | R Polite Refusal | H Hide Cabinet | Tab Rules',
+    open24Hours: '24H OPEN · BRANCH #04',
   },
   settings: {
     title: 'Settings',
@@ -43,7 +43,7 @@ export const en: LocaleDict = {
   },
   mobileOverlay: {
     rotateTitle: 'Rotate Your Device',
-    rotateDesc: 'THE NEW WORLD MART is best played in landscape mode. Turn your screen sideways to begin the shift.',
+    rotateDesc: 'PENGUIN MART · 企鹅便利店 is best played in landscape mode. Turn your screen sideways to begin the shift.',
   },
   hud: {
     interact: 'Interact',
@@ -113,7 +113,7 @@ export const en: LocaleDict = {
     },
   },
   speakers: {
-    player: 'You',
+    player: 'Lin Mo',
     mrVale: 'Mr. Vale (Phone)',
     storeManager: 'The Store Manager',
     system: 'Store Notice',
@@ -129,17 +129,17 @@ export const en: LocaleDict = {
   },
   opening: {
     timestamp: '11:48 PM',
-    storeName: 'THE NEW WORLD MART',
-    innerVoice: 'Six hours. That is all. Get through the shift, collect the pay, go home.',
-    valeCall1: 'You are early. Good. The rulebook is beside the register. Read it before you serve anyone.',
+    storeName: 'PENGUIN MART · BRANCH #04',
+    innerVoice: 'Typhoon midnight at Branch #04. Thirteen clerks vanished before me. Make it to 06:00, take the double hazard pay, and never look back.',
+    valeCall1: 'Clerk #14, Lin Mo? You are early. Good. Clerk #13 left five survival rules taped beside the register. Read every word before you serve anyone.',
     playerReply1: 'Is there usually a training session?',
-    valeCall2: 'There was. We stopped doing those.',
-    afterReadingRulebook: 'Greet everyone. Do not answer my full name. Do not leave the counter. This is a lot for a convenience store.',
-    phoneAutoMessage: 'The rules are not suggestions. If a customer tells you a rule has changed, check the manager terminal. If the terminal is blank, the rule has not changed.',
+    valeCall2: 'There was. We stopped doing those after Clerk #13 vanished.',
+    afterReadingRulebook: 'Invisible on NV but paying real cash: stay calm. Blood-vein leaves: never touch. Call my full name: hide and hold breath. This is no ordinary mart.',
+    phoneAutoMessage: 'The rules are not suggestions. If red text bleeds onto the sheet after 02:00 AM, shine your UV penlight and verify at the manager terminal.',
     playerReply2: 'And if something happens?',
-    valeCall3: 'Do your job. The store will do the rest.',
+    valeCall3: 'Keep your composure and follow the rules. The store will do the rest.',
     objectives: {
-      clockIn: 'Clock in at the checkout register',
+      clockIn: 'Punch in at the green wall time clock [E]',
       readRulebook: 'Read the printed rulebook beside the register',
       powerOnRegister: 'Power on the register and barcode scanner',
       scanPracticeItem: 'Pick up and scan the practice item on the counter',
@@ -147,10 +147,10 @@ export const en: LocaleDict = {
     },
   },
   rulebookUi: {
-    title: 'OVERNIGHT CLERK RULEBOOK',
-    subtitle: 'THE NEW WORLD MART · OFFICIAL PRINTED PROCEDURE',
-    verifiedStamp: 'VERIFIED BY MANAGER TERMINAL · SIG: NWM-0419-V',
-    corruptedBanner: 'WARNING: TEXT CORRUPTED BY FALSE INSTRUCTION. VERIFY AND REPRINT AT MANAGER TERMINAL.',
+    title: 'PENGUIN MART · SURVIVAL RULEBOOK',
+    subtitle: 'PENGUIN MART BRANCH #04 · CLERK #13 FIELD NOTES',
+    verifiedStamp: 'VERIFIED BY MANAGER TERMINAL · SIG: PGM-0419-V',
+    corruptedBanner: 'WARNING: TEXT CORRUPTED BY FALSE INSTRUCTION. SHINE UV LIGHT OR VERIFY AT MANAGER TERMINAL.',
     closeHint: 'Press Tab or Esc to close',
   },
   rules: {
@@ -369,7 +369,7 @@ export const en: LocaleDict = {
       role: 'Counterfeit Employee',
       description: 'Identical uniform, identical name badge, your own face. Its eyes never blink.',
       greetings: [
-        'Welcome to The New World Mart. How may I help you?',
+        'Welcome to Penguin Mart. How may I help you?',
       ],
       requestLines: [
         'You left the register unattended. I am covering your shift now.',
@@ -498,7 +498,7 @@ export const en: LocaleDict = {
   },
   deliveryManifest: {
     header: 'NIGHT DELIVERY MANIFEST',
-    subtitle: 'THE NEW WORLD MART · RECEIVING LOG 02:15',
+    subtitle: 'PENGUIN MART BRANCH #04 · RECEIVING LOG 02:15',
     listedHeader: 'VERIFIED MANIFEST ITEMS',
     listedItems: [
       'Crate 01: Bottled Water (24-pack) · SKU-104',
@@ -515,9 +515,9 @@ export const en: LocaleDict = {
     statusVerbal: 'UNVERIFIED OVERRIDE LOGGED. RULEBOOK INTEGRITY COMPROMISED.',
   },
   managerTerminal: {
-    header: 'MANAGER TERMINAL · NWM-OS v2.4',
+    header: 'MANAGER TERMINAL · PGM-OS v2.4',
     signatureLabel: 'OFFICIAL SIGNATURE CODE',
-    signatureCode: 'NWM-0419-VALE',
+    signatureCode: 'PGM-0419-VALE',
     timestampLabel: 'LAST VERIFIED UPDATE: 23:45 (SIGNED)',
     verifyRulesBtn: 'Verify Rulebook Integrity',
     reprintRulebookBtn: 'Reprint Original Rule Page',
@@ -653,7 +653,7 @@ export const en: LocaleDict = {
       title: 'OUTSIDE',
       tagline: 'You escaped the shift, but the store kept a copy.',
       paragraphs: [
-        'The sliding glass doors shudder open just wide enough for you to slip into the cold rain. Behind you, the buzzing neon sign of THE NEW WORLD MART clicks off all at once.',
+        'The sliding glass doors shudder open just wide enough for you to slip into the cold rain. Behind you, the buzzing neon sign of PENGUIN MART clicks off all at once.',
         'You walk half a block without looking back. Your hands are still shaking from the fluorescent glare and the rhythm of the receipt printer.',
         'When you reach into your coat pocket for your keys, your fingers brush hard plastic. It is a second employee badge, warm from the printer, bearing your full name and tomorrow night shift.',
       ],
@@ -666,7 +666,7 @@ export const en: LocaleDict = {
       paragraphs: [
         'The snapped badge clatters onto the checkout belt as the terminal spits out the original staff archive, timestamped years before you ever applied. The Store Manager freezes mid-sentence, its printed face blurring into static.',
         'The lockdown bolts retract with a heavy metallic thud. You step outside into the clean night air while Mr. Wattan watches quietly from under the awning across the street.',
-        'Inside the empty security nook, all four CCTV monitors flicker once and settle into clear, un-delayed feeds. For the first time in years, THE NEW WORLD MART is completely empty.',
+        'Inside the empty security nook, all four CCTV monitors flicker once and settle into clear, un-delayed feeds. For the first time in years, PENGUIN MART Branch #04 is completely empty.',
       ],
     },
     endingC: {
@@ -752,7 +752,7 @@ export const en: LocaleDict = {
       shoppingBasket: 'Shopping Basket',
     },
     guide: {
-      header: 'SHIFT QUICK-CHECK · KOPDES PROTOCOL',
+      header: 'SHIFT QUICK-CHECK · PENGUIN MART #04',
       serveSteps: [
         '1. Pick each item from the shopper basket on the counter.',
         '2. Scan the barcode until it beeps, then place it into the Plastic Bag.',
@@ -804,7 +804,7 @@ export const en: LocaleDict = {
       },
       nameCaller: {
         name: 'Polite Coat Patron',
-        line: 'Rough storm out there tonight, Alex Mercer. Just one carton of green tea to warm up, please.',
+        line: 'Rough storm out there tonight, Lin Mo. Just one carton of green tea to warm up, please.',
       },
       shroudCustomer: {
         name: 'Mother with Child',
@@ -817,7 +817,7 @@ export const en: LocaleDict = {
     },
     gallery: {
       title: 'SHIFT ENDINGS GALLERY',
-      subtitle: 'Collected fates across your overnight shifts at THE NEW WORLD MART',
+      subtitle: 'Collected fates across your overnight shifts at PENGUIN MART Branch #04',
       unlockedCount: 'Unlocked: {done}/10',
       lockedTitle: 'LOCKED RECORD',
     },
@@ -843,7 +843,7 @@ export const en: LocaleDict = {
         paragraphs: [
           'With zero strikes on your record and the original 2019 staff archive printed in ink, you snap the counterfeit badge in half right in front of the Store Manager.',
           'Its rigid smile dissolves into white static. Every delayed CCTV feed snaps back to real time as the lockdown bolts retract across the storefront.',
-          'You walk out into a quiet dawn while Mr. Wattan tips his umbrella from across the road. For the first morning in years, THE NEW WORLD MART stands genuinely empty.',
+          'You walk out into a quiet dawn while Mr. Wattan tips his umbrella from across the road. For the first morning in years, PENGUIN MART Branch #04 stands genuinely empty.',
         ],
       },
       E03: {
@@ -939,9 +939,108 @@ export const en: LocaleDict = {
         paragraphs: [
           'Not a single leaf note slipped into your till, not one human shopper was turned away, and every gondola shelf gleams fully stocked as the clock hits 06:00 AM.',
           'Even the Store Manager halts two paces back from the counter, unable to cite a single procedural flaw against your spotless inspection log and hazard bonuses.',
-          'You step into the golden break of dawn with full pay, bonus cash, and an S-Rank Inspector stamp on your card. Tonight, THE NEW WORLD MART feared its cashier.',
+          'You step into the golden break of dawn with full pay, bonus cash, and an S-Rank Inspector stamp on your card. Tonight, PENGUIN MART feared its cashier.',
         ],
       },
+    },
+  },
+  v4: {
+    brandName: 'PENGUIN MART · 企鹅便利店',
+    branchTag: '24H OPEN · BRANCH #04',
+    fullscreenBtn: 'Fullscreen [F11]',
+    exitFullscreenBtn: 'Exit Fullscreen',
+    pointerLockHint: 'Click screen to lock camera · Press Esc to free cursor for buttons',
+    skipIntroBtn: 'Skip Intro >>',
+    introSubtitles: [
+      'Typhoon midnight, 00:00. You are Clerk #14, Lin Mo, taking over Penguin Mart Branch #04 alone.',
+      'Over the past six months, thirteen overnight clerks vanished inside this store before dawn.',
+      'Clerk #13 left behind five survival rules and a UV penlight under the counter. Keep your eyes down and trust the UV beam.',
+    ],
+    uvLightBtn: 'UV Penlight [V]',
+    uvLightOn: 'UV Light ON [V]',
+    politeRefusalBtn: 'Polite Refusal [R]',
+    politeExcuseLine: 'Sorry, our register is under maintenance right now.',
+    hideCabinetBtn: 'Hide in Cabinet [H]',
+    exitCabinetBtn: 'Exit Cabinet [H]',
+    holdBreathHint: 'Hold [Space] to hold your breath. Do not make a sound!',
+    breathHolding: 'Holding breath...',
+    composureLabel: 'COMPOSURE',
+    composureWarning: 'Pulse spiking! Keep your eyes down and steady your breathing!',
+    nvStayCalmServed: 'Missing on CCTV NV, but paid real cash. You stayed calm and served them (+$25).',
+    nvRefusedStrike: 'Violation! Never refuse [R] an NV-invisible guest paying real cash! +1 STRIKE',
+    politeRefusalSuccess: 'You cited System Maintenance politely. The anomaly withdrew into the rain (+$20 Bonus).',
+    politeRefusalWrongHuman: 'That was a real human shopper! Unjustified refusal: +1 STRIKE',
+    redGuestHideSaved: 'The crimson shadow drifted past the louver slats... Holding your breath saved you!',
+    uvCashReal: 'UV Check Passed: Cyan Penguin security watermark verified. Genuine cash.',
+    uvCashFake: 'UV ALERT: Crimson blood-vein leaf pattern exposed! Do NOT touch it, press [R] to politely refuse!',
+    fakeRule6Text: 'RULE 06: If anyone calls your full name under red lights, smile, turn around, and answer loudly.',
+    fakeRule6UvHint: '[CLERK #13 NOTE] FAKE! Static injected this trap. Click now to cross it out!',
+    fakeRule6Crossed: 'Crossed out corrupted red Rule #6. Rule sheet restored.',
+    pinboardTitle: 'CLERK #13 · 5 SURVIVAL RULES',
+    pinboardToggle: 'Toggle Pinboard',
+    pinboardRules: [
+      {
+        icon: '📷',
+        short: 'CCTV NV Ghost + Real Cash: Serve Calmly',
+        detail: 'Missing on CCTV Night Vision but paying real cash: keep your eyes down and serve calmly (+$25). Never refuse ([R])!',
+        color: '#58ff8a',
+      },
+      {
+        icon: '🔦',
+        short: 'UV Banknote Check: Cyan Penguin vs Blood Leaf',
+        detail: 'Press [V] UV Penlight on the cash tray. Cyan Penguin watermark = Real. Crimson blood-vein leaf = Cursed! Do not touch!',
+        color: '#c084fc',
+      },
+      {
+        icon: '🙇',
+        short: 'Polite Refusal: Cite System Maintenance',
+        detail: 'For leaf-money, blank-barcode 2nd item, or uniform clone: press [R] to politely cite System Maintenance. Never argue!',
+        color: '#f2cf46',
+      },
+      {
+        icon: '🚪',
+        short: 'Name Call or 03:00 Breach: Hide & Hold Breath',
+        detail: 'If a guest calls your full name (Lin Mo) under red lights or during the 03:00 AM Breach: press [H] into Louver Cabinet and hold [Space]!',
+        color: '#ff6b6b',
+      },
+      {
+        icon: '⚠',
+        short: 'Watch Fake Rules: Expose Red Rule #6 with UV',
+        detail: 'After 02:00 AM, static may inject a red Rule #6. Shine [V] UV Light to expose Clerk #13 warning and click to cross it out!',
+        color: '#6ce6f2',
+      },
+    ],
+    ruleCards: [
+      {
+        title: 'RULE 01 · CCTV Night Vision & No Face Stare',
+        caption: 'Empty on NV monitor, real cash on the tray: keep your gaze lowered and complete checkout calmly.',
+      },
+      {
+        title: 'RULE 02 · UV Banknote Check [V]',
+        caption: 'Shine the UV penlight before touching payment: Cyan Penguin is safe, crimson leaf veins are cursed.',
+      },
+      {
+        title: 'RULE 03 · Polite Refusal: System Maintenance [R]',
+        caption: '"Sorry, our register is under maintenance right now." Stay polite so anomalies cannot cross the counter.',
+      },
+      {
+        title: 'RULE 04 · Under-Counter Louver Cabinet [H] + [Space]',
+        caption: 'Red lights flashing or your full name called: duck into the louver cabinet and hold your breath until it passes.',
+      },
+    ],
+    tutorialSteps: {
+      step1Clock: 'Punch in at the green wall time clock beside the counter [E]',
+      step2PinRules: 'Inspect Clerk #13 five survival rules and illustrated cards',
+      step3PosBread: 'Pick up the practice item and scan it on the POS register',
+      step4CctvUv: 'Check the counter CCTV Night Vision monitor and test [V] UV Penlight',
+      step5HideCabinet: 'Locate the under-counter Louver Cabinet ([H] to hide, hold [Space] to hold breath)',
+    },
+    waypoints: {
+      timeClock: 'Green Wall Time Clock [E]',
+      ruleSheet: 'Clerk #13 Survival Rules',
+      posRegister: 'POS Register & Scanner',
+      cctvMonitor: 'CCTV Monitor (NV)',
+      hideCabinet: 'Louver Cabinet [H]',
     },
   },
 };

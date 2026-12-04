@@ -25,7 +25,7 @@ html, body, #app {
   overflow: hidden;
   background: var(--bg);
   color: var(--ink);
-  font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+  font-family: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   touch-action: none;
 }
 
@@ -863,4 +863,363 @@ html, body, #app {
 
 .hidden {
   display: none !important;
+}
+
+/* ============================================================================
+   V4.0 PENGUIN MART · 企鹅便利店 UI ADDITIONS
+   ============================================================================ */
+.title-top-controls {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(18px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  z-index: 35;
+  pointer-events: auto;
+}
+
+.title-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.lang-quick-pill {
+  appearance: none;
+  border: 1px solid rgba(114, 224, 235, 0.45);
+  background: rgba(10, 22, 34, 0.88);
+  color: var(--ink);
+  padding: 6px 12px;
+  min-height: 36px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.lang-quick-pill:hover {
+  border-color: var(--cyan);
+  background: rgba(20, 44, 64, 0.96);
+}
+
+.lang-quick-pill .active-lang {
+  color: var(--cyan);
+}
+
+.lang-quick-pill .inactive-lang {
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+/* Pointer-Lock Desktop Hint Pill */
+.pointer-lock-hint {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(8, 18, 28, 0.84);
+  border: 1px solid rgba(114, 224, 235, 0.42);
+  color: var(--cyan);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 14px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 16;
+  white-space: nowrap;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* 3D Screen-Space Waypoint Arrow */
+.waypoint-marker {
+  position: fixed;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -100%);
+  background: rgba(8, 20, 30, 0.88);
+  border: 1.5px solid #45ff9a;
+  color: #e8fff3;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 15;
+  white-space: nowrap;
+  box-shadow: 0 0 16px rgba(69, 255, 154, 0.35);
+  animation: wpBounce 1.15s ease-in-out infinite;
+}
+
+@keyframes wpBounce {
+  0%, 100% { margin-top: 0; }
+  50% { margin-top: -6px; }
+}
+
+/* Always-on Upper-Right HUD Rule Pinboard */
+.hud-rule-pinboard {
+  position: fixed;
+  top: max(62px, calc(env(safe-area-inset-top) + 54px));
+  right: max(14px, env(safe-area-inset-right));
+  width: min(268px, 34vw);
+  background: rgba(8, 16, 25, 0.86);
+  border: 1px solid rgba(114, 224, 235, 0.32);
+  border-radius: 10px;
+  padding: 8px 10px;
+  pointer-events: auto;
+  z-index: 15;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+
+.pinboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(114, 224, 235, 0.2);
+}
+
+.pinboard-title {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+}
+
+.pinboard-toggle-btn {
+  appearance: none;
+  border: 1px solid rgba(114, 224, 235, 0.35);
+  background: rgba(14, 30, 44, 0.9);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pinboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pinboard-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border-left: 3px solid var(--cyan);
+  background: rgba(14, 26, 38, 0.72);
+  font-size: 11px;
+  line-height: 1.3;
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.pinboard-item.glow-active {
+  background: rgba(24, 52, 68, 0.95);
+  box-shadow: 0 0 12px rgba(114, 224, 235, 0.45);
+}
+
+.pinboard-item.fake-rule-6 {
+  border-left-color: #ff4558;
+  background: rgba(74, 12, 20, 0.88);
+  color: #ffd0d5;
+  animation: fakeRulePulse 1.4s ease-in-out infinite;
+}
+
+.pinboard-item.fake-rule-6.uv-exposed {
+  cursor: pointer;
+  border: 1px solid #c084fc;
+  border-left: 3px solid #c084fc;
+  box-shadow: 0 0 16px rgba(192, 132, 252, 0.65);
+}
+
+.pinboard-item.fake-rule-6.crossed {
+  opacity: 0.48;
+  text-decoration: line-through;
+  animation: none;
+}
+
+@keyframes fakeRulePulse {
+  0%, 100% { box-shadow: 0 0 6px rgba(255, 69, 88, 0.35); }
+  50% { box-shadow: 0 0 16px rgba(255, 69, 88, 0.75); }
+}
+
+.pinboard-detail {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* Redesigned 4-Card Illustrated Rulebook Grid (fits 100% inside 1280x720 with zero clipping!) */
+.rule-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 720px) {
+  .rule-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rule-visual-card {
+  background: rgba(10, 20, 30, 0.92);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.rule-visual-card img {
+  width: 100%;
+  height: 152px;
+  object-fit: cover;
+  display: block;
+}
+
+.rule-visual-card-body {
+  padding: 7px 10px;
+}
+
+.rule-visual-card-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--cyan);
+  margin-bottom: 2px;
+}
+
+.rule-visual-card-caption {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.32;
+}
+
+/* Intro Story Video Cinematic Overlay */
+.intro-video-overlay {
+  position: fixed;
+  inset: 0;
+  background: #03070b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  pointer-events: auto;
+}
+
+.intro-video-el {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.intro-video-sub {
+  position: fixed;
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 58px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(760px, 90vw);
+  background: rgba(4, 10, 16, 0.84);
+  border: 1px solid rgba(114, 224, 235, 0.35);
+  color: #f4fbff;
+  font-size: clamp(14px, 2vw, 18px);
+  font-weight: 700;
+  padding: 10px 18px;
+  border-radius: 10px;
+  text-align: center;
+  line-height: 1.45;
+  z-index: 52;
+}
+
+.intro-skip-btn {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: max(22px, env(safe-area-inset-right));
+  z-index: 53;
+}
+
+/* Composure & Breath Meters (Bottom-Left / Center) */
+.meter-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(8, 16, 26, 0.88);
+  border: 1px solid rgba(114, 224, 235, 0.38);
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.meter-track {
+  width: 128px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
+/* UV Light Active Screen Tint */
+.uv-edge-glow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  box-shadow: inset 0 0 90px rgba(155, 77, 255, 0.34);
+  transition: opacity 0.2s ease;
+}
+
+/* V4 Counter Action Quickbar: [V] UV Light, [R] Polite Refusal, [H] Hide Cabinet */
+.btn-uv-light {
+  appearance: none;
+  border: 1px solid rgba(192, 132, 252, 0.65);
+  background: rgba(34, 18, 56, 0.9);
+  color: #e9d5ff;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-uv-light.active {
+  background: rgba(124, 58, 237, 0.94);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.65);
+}
+
+.btn-polite-refusal {
+  appearance: none;
+  border: 1px solid rgba(242, 207, 70, 0.68);
+  background: rgba(48, 38, 12, 0.92);
+  color: #fde68a;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-polite-refusal:hover {
+  background: rgba(88, 68, 18, 0.96);
 }

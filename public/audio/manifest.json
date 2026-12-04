@@ -1,6 +1,7 @@
 {
   "rain_loop": "amb_rain_storm_glass_loop.ogg",
   "store_hum_loop": "amb_store_fluorescent_fridge_loop.ogg",
+  "bgm_penguin_mart": "bgm_penguin_mart_loop.ogg",
   "thunder_distant": "sfx_thunder_lightning_crack.ogg",
   "door_chime": "sfx_door_chime_enter.ogg",
   "scanner_beep": "sfx_barcode_beep_crisp.ogg",
@@ -19,5 +20,15 @@
   "vo_anomaly_2": "vo_anomaly_whisper_2.ogg",
   "vo_boss_1": "vo_boss_double_layer_1.ogg",
   "vo_boss_2": "vo_boss_double_layer_2.ogg",
-  "vo_warehouse_breath": "vo_warehouse_breathing.ogg"
+  "vo_warehouse_breath": "vo_warehouse_breathing.ogg",
+  "vo_zh_intro_narrator": "vo_zh_intro_narrator.ogg",
+  "vo_zh_phone_briefing": "vo_zh_phone_briefing.ogg",
+  "vo_zh_phone_2am_trap": "vo_zh_phone_2am_trap.ogg",
+  "vo_zh_pa_3am_warning": "vo_zh_pa_3am_warning.ogg",
+  "vo_zh_polite_excuse": "vo_zh_polite_excuse.ogg",
+  "vo_en_intro_narrator": "vo_en_intro_narrator.ogg",
+  "vo_en_phone_briefing": "vo_en_phone_briefing.ogg",
+  "vo_en_phone_2am_trap": "vo_en_phone_2am_trap.ogg",
+  "vo_en_pa_3am_warning": "vo_en_pa_3am_warning.ogg",
+  "vo_en_polite_excuse": "vo_en_polite_excuse.ogg"
 }

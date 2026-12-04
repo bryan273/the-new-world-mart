@@ -460,4 +460,62 @@ export interface LocaleDict {
     };
     endings: Record<V2EndingId, V2EndingEntry>;
   };
+  v4: {
+    brandName: string;
+    branchTag: string;
+    fullscreenBtn: string;
+    exitFullscreenBtn: string;
+    pointerLockHint: string;
+    skipIntroBtn: string;
+    introSubtitles: [string, string, string];
+    uvLightBtn: string;
+    uvLightOn: string;
+    politeRefusalBtn: string;
+    politeExcuseLine: string;
+    hideCabinetBtn: string;
+    exitCabinetBtn: string;
+    holdBreathHint: string;
+    breathHolding: string;
+    composureLabel: string;
+    composureWarning: string;
+    nvStayCalmServed: string;
+    nvRefusedStrike: string;
+    politeRefusalSuccess: string;
+    politeRefusalWrongHuman: string;
+    redGuestHideSaved: string;
+    uvCashReal: string;
+    uvCashFake: string;
+    fakeRule6Text: string;
+    fakeRule6UvHint: string;
+    fakeRule6Crossed: string;
+    pinboardTitle: string;
+    pinboardToggle: string;
+    pinboardRules: [
+      { icon: string; short: string; detail: string; color: string },
+      { icon: string; short: string; detail: string; color: string },
+      { icon: string; short: string; detail: string; color: string },
+      { icon: string; short: string; detail: string; color: string },
+      { icon: string; short: string; detail: string; color: string },
+    ];
+    ruleCards: [
+      { title: string; caption: string },
+      { title: string; caption: string },
+      { title: string; caption: string },
+      { title: string; caption: string },
+    ];
+    tutorialSteps: {
+      step1Clock: string;
+      step2PinRules: string;
+      step3PosBread: string;
+      step4CctvUv: string;
+      step5HideCabinet: string;
+    };
+    waypoints: {
+      timeClock: string;
+      ruleSheet: string;
+      posRegister: string;
+      cctvMonitor: string;
+      hideCabinet: string;
+    };
+  };
 }

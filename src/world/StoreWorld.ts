@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BRAND_CONFIG, drawPenguinEmblem } from '../core/BrandConfig';
 import type { CCTVRenderer, CctvRenderHooks } from './CCTVRenderer';
 import { preloadAllProps, PropId, spawnProp } from './PropCatalog';
 import {
@@ -46,7 +47,6 @@ export type InteractableKind =
   | 'bag_stand'
   | 'cash_tray'
   | 'counter_cctv'
-  | 'counter_shutter'
   | 'hide_alcove'
   | 'vintage_radio'
   | 'restock_crate'
@@ -273,9 +273,9 @@ function createManagerLedgerScreenTexture(): THREE.CanvasTexture {
   ctx.strokeRect(8, 8, 496, 272);
 
   ctx.fillStyle = '#ffbe55';
-  ctx.font = 'bold 21px ui-monospace, monospace';
+  ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", ui-monospace, monospace';
   ctx.textAlign = 'left';
-  ctx.fillText('NWM-OS v2.4 // SIGNED LEDGER', 22, 35);
+  ctx.fillText('PENGUIN MART OS v4.0 // 企鹅便利店', 22, 35);
 
   // Crisp cyan/amber ledger table rows
   ctx.fillStyle = '#6fe3f2';
@@ -550,13 +550,16 @@ export class StoreWorld {
   public neonSignMat!: THREE.MeshStandardMaterial;
   public lightningSilhouette!: THREE.Group;
 
-  // V2 Kopdes physical props & visual states
+  // V2/V4 physical props & visual states
   public counterBasketGroup!: THREE.Group;
   public plasticBagGroup!: THREE.Group;
   public cashTrayGroup!: THREE.Group;
   public cashNotesMesh!: THREE.Group;
   public leafMoneyMesh!: THREE.Group;
-  public shutterMesh!: THREE.Mesh;
+  public uvCashGlowMesh!: THREE.Mesh;
+  public uvLeafGlowMesh!: THREE.Mesh;
+  public maintenancePlacardGroup!: THREE.Group;
+  public tutorialGuideDots: THREE.Mesh[] = [];
   public flyingGoodsGroup!: THREE.Group;
   public radioDialLight!: THREE.PointLight;
   public shelfStockVisuals: Record<string, THREE.Object3D[]> = {
@@ -594,8 +597,8 @@ export class StoreWorld {
 
   private doorOpenAmount = 0;
   private targetDoorOpen = 0;
-  private shutterClosedAmount = 0;
-  private targetShutterClosed = 0;
+  private placardUpAmount = 0;
+  private targetPlacardUp = 0;
   private fridgeOpenAmount = 0;
   private fridgeTremble = 0;
   private receiptHandAnim = 0;
@@ -749,10 +752,11 @@ export class StoreWorld {
   }
 
   private buildShell(): void {
+    // Glossy warm cream-ivory porcelain floor tiles reflecting neon rain & chiller LEDs
     const floorMat = new THREE.MeshStandardMaterial({
       map: createFloorTileTexture(),
       roughnessMap: createFloorRoughnessTexture(),
-      roughness: 0.88,
+      roughness: 0.32,
       metalness: 0.08,
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 22), floorMat);
@@ -835,9 +839,9 @@ export class StoreWorld {
     this.hemiLight = new THREE.HemisphereLight(0xbbe8f2, 0x141e24, 0.28);
     this.scene.add(this.hemiLight);
 
-    // Dedicated crisp overhead spotlight above Checkout Counter for high-contrast Chilla's Art clarity
-    this.counterSpotLight = new THREE.PointLight(0xe4fbff, 11, 10, 1.45);
-    this.counterSpotLight.position.set(-4.4, 3.25, 5.8);
+    // Dedicated crisp overhead spotlight above rotated Checkout Counter (-5.0, 2.85)
+    this.counterSpotLight = new THREE.PointLight(0xe4fbff, 11.5, 11, 1.45);
+    this.counterSpotLight.position.set(-5.0, 3.25, 2.85);
     this.scene.add(this.counterSpotLight);
 
     const positions: [number, number][] = [
@@ -1110,24 +1114,25 @@ export class StoreWorld {
   }
 
   private buildCheckoutCounter(): void {
-    // Sculpted 3D Checkout Counter (.glb with conveyor belt, bagging well & under-counter hide alcove)
+    // V4.0 Rotated Checkout Counter at (-5.0, 0, 2.85), rotated 180 deg so player behind it at z=1.65 faces +Z Entrance & Aisles!
     const counterProp = spawnProp('prop_checkout_counter', { receiveShadow: true });
-    counterProp.position.set(-4.6, 0, 5.85);
+    counterProp.position.set(-5.0, 0, 2.85);
+    counterProp.rotation.y = Math.PI;
     this.scene.add(counterProp);
-    this.addCollider(-6.7, -2.5, 5.35, 6.35, 'checkout_counter');
+    this.addCollider(-7.1, -2.9, 2.35, 3.35, 'checkout_counter');
 
-    // Anti-fatigue rubber mat behind counter
+    // Anti-fatigue rubber mat behind counter (at z = 1.75 where clerk stands)
     const mat = new THREE.Mesh(
       new THREE.PlaneGeometry(3.6, 1.1),
       new THREE.MeshStandardMaterial({ map: createAntiFatigueMatTexture(), roughness: 0.88 })
     );
     mat.rotation.x = -Math.PI / 2;
-    mat.position.set(-4.6, 0.008, 6.95);
+    mat.position.set(-5.0, 0.008, 1.75);
     this.scene.add(mat);
 
-    // Under-Counter Hide Alcove target (invisible raycast hitbox so ZERO translucent banding blocks crouch view!)
+    // Enclosed Under-Counter Safe Cabinet with Horizontal Louver Slats (hide_alcove at x=-5.0, z=2.45)
     const hideHitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.18, 0.8, 0.22),
+      new THREE.BoxGeometry(1.18, 0.82, 0.28),
       new THREE.MeshBasicMaterial({
         color: 0x05090d,
         transparent: true,
@@ -1135,40 +1140,23 @@ export class StoreWorld {
         depthWrite: false,
       })
     );
-    hideHitbox.position.set(-4.6, 0.42, 6.32);
+    hideHitbox.position.set(-5.0, 0.44, 2.45);
     this.scene.add(hideHitbox);
     this.registerInteractable({ id: 'hide_alcove', object: hideHitbox, range: 2.8, kind: 'hide_alcove' });
 
-    // Detailed Under-Counter Open Cubby Interior (Drop Safe, Cable Tray, POS Surge Strip & Receipt Rolls)
     this.buildUnderCounterCubbyDetails();
-
-    // Rolling Security Shutter above counter
-    this.shutterMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(4.05, 1.45, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x3b4a54, roughness: 0.48, metalness: 0.3 })
-    );
-    this.shutterMesh.position.set(-4.6, 3.62, 5.42);
-    this.scene.add(this.shutterMesh);
-    this.registerInteractable({ id: 'counter_shutter', object: this.shutterMesh, range: 3.2, kind: 'counter_shutter' });
-
-    // Dedicated Counter Shutter Switch on counter left post
-    const shutterSwitch = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.18, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0xd9a830, roughness: 0.42, metalness: 0.25 })
-    );
-    shutterSwitch.position.set(-6.58, 1.38, 5.95);
-    this.scene.add(shutterSwitch);
-    this.registerInteractable({ id: 'counter_shutter_btn', object: shutterSwitch, range: 3.0, kind: 'counter_shutter' });
 
     // Bi-Optic Laser Barcode Scanner (.glb)
     const scannerGroup = spawnProp('prop_barcode_scanner');
-    scannerGroup.position.set(-4.05, 1.02, 5.85);
+    scannerGroup.position.set(-5.55, 1.02, 2.85);
+    scannerGroup.rotation.y = Math.PI;
     this.scene.add(scannerGroup);
     this.registerInteractable({ id: 'scanner', object: scannerGroup, range: 2.8, kind: 'scanner' });
 
-    // Sculpted POS Cash Register (.glb) + Live Dynamic Price Readout
+    // Sculpted POS Cash Register (.glb) + Live Dynamic Price Readout (facing -Z toward player)
     const regGroup = spawnProp('prop_pos_register');
-    regGroup.position.set(-4.85, 1.02, 5.82);
+    regGroup.position.set(-4.75, 1.02, 2.88);
+    regGroup.rotation.y = Math.PI;
     this.registerLed = new THREE.MeshStandardMaterial({
       color: 0xff5555,
       emissive: 0xaa2222,
@@ -1181,7 +1169,7 @@ export class StoreWorld {
         map: this.registerScreenSurface.texture,
         emissiveMap: this.registerScreenSurface.texture,
         emissive: 0xffffff,
-        emissiveIntensity: 0.85,
+        emissiveIntensity: 0.88,
       })
     );
     posScreen.position.set(0, 0.34, 0.16);
@@ -1191,44 +1179,66 @@ export class StoreWorld {
     this.updateRegisterDisplay('$0.00', 'OFFLINE');
     this.registerInteractable({ id: 'register', object: regGroup, range: 2.9, kind: 'register' });
 
-    // RED REJECT BELL ("Bel Usir" .glb)
+    // Polite Refusal Flip Placard (Astra V4 prop_polite_placard.glb with PlacardHinge) on right side of counter
+    this.maintenancePlacardGroup = spawnProp('prop_polite_placard', { receiveShadow: true });
+    this.maintenancePlacardGroup.position.set(-5.98, 1.02, 3.04);
+    this.maintenancePlacardGroup.rotation.y = Math.PI;
+    this.scene.add(this.maintenancePlacardGroup);
+
+    // Desk Bell / Polite Service Bell on counter
     const rejectBell = spawnProp('prop_reject_bell');
-    rejectBell.position.set(-3.45, 1.02, 5.95);
+    rejectBell.position.set(-6.15, 1.02, 2.76);
     this.scene.add(rejectBell);
     this.registerInteractable({ id: 'reject_bell', object: rejectBell, range: 2.9, kind: 'reject_bell' });
 
-    // Service Bell (for Rule 01 recovery)
     const serviceBell = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.09, 0.07, 16),
       new THREE.MeshStandardMaterial({ color: 0xd9c27e, roughness: 0.35, metalness: 0.3 })
     );
-    serviceBell.position.set(-3.08, 1.055, 6.08);
+    serviceBell.position.set(-6.52, 1.055, 2.66);
     this.scene.add(serviceBell);
     this.registerInteractable({ id: 'service_bell', object: serviceBell, range: 2.8, kind: 'service_bell' });
 
-    // Plastic Bag Stand + Expanding T-Shirt Grocery Bag (.glb)
+    // Plastic Bag Stand + Expanding Penguin Mart T-Shirt Grocery Bag (.glb)
     const bagGroup = new THREE.Group();
-    bagGroup.position.set(-2.82, 1.02, 5.75);
+    bagGroup.position.set(-6.68, 1.02, 2.95);
+    bagGroup.rotation.y = Math.PI;
     bagGroup.add(spawnProp('prop_bag_stand'));
     this.plasticBagGroup = spawnProp('prop_plastic_bag');
     this.plasticBagGroup.position.set(0, 0.02, 0);
     this.plasticBagGroup.scale.set(0.75, 0.75, 0.75);
+    // Subtle Penguin Mart emblem print on plastic bag front
+    const bagLogoCanvas = document.createElement('canvas');
+    bagLogoCanvas.width = 128;
+    bagLogoCanvas.height = 128;
+    const blctx = bagLogoCanvas.getContext('2d')!;
+    blctx.clearRect(0, 0, 128, 128);
+    drawPenguinEmblem(blctx, 64, 64, 48);
+    const bagLogoTex = new THREE.CanvasTexture(bagLogoCanvas);
+    bagLogoTex.colorSpace = THREE.SRGBColorSpace;
+    const bagLogoDecal = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.14, 0.14),
+      new THREE.MeshBasicMaterial({ map: bagLogoTex, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+    );
+    bagLogoDecal.position.set(0, 0.16, 0.095);
+    this.plasticBagGroup.add(bagLogoDecal);
     bagGroup.add(this.plasticBagGroup);
     this.scene.add(bagGroup);
     this.registerInteractable({ id: 'bag_stand', object: bagGroup, range: 2.9, kind: 'bag_stand' });
 
-    // Customer Shopping Basket on Counter (.glb)
+    // Customer Shopping Basket on Customer Side (+Z) of Counter (.glb)
     this.counterBasketGroup = spawnProp('prop_shopping_basket');
-    this.counterBasketGroup.position.set(-3.95, 1.02, 5.48);
+    this.counterBasketGroup.position.set(-5.65, 1.02, 3.22);
+    this.counterBasketGroup.rotation.y = Math.PI;
     this.counterBasketGroup.visible = false;
     this.scene.add(this.counterBasketGroup);
 
-    // Payment Tray: Crisp Cash Notes vs. Wet Dark Leaf Money (.glb)
+    // Payment Tray: Crisp Cash Notes vs. Wet Dark Leaf Money (.glb) + UV Fluorescent Verification Overlay
     this.cashTrayGroup = new THREE.Group();
-    this.cashTrayGroup.position.set(-4.42, 1.025, 5.45);
+    this.cashTrayGroup.position.set(-5.12, 1.025, 3.25);
     this.cashTrayGroup.visible = false;
     const trayPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.02, 0.16),
+      new THREE.BoxGeometry(0.26, 0.02, 0.18),
       new THREE.MeshStandardMaterial({ color: 0x1d2b34, roughness: 0.45 })
     );
     this.cashNotesMesh = spawnProp('prop_cash_notes');
@@ -1237,22 +1247,66 @@ export class StoreWorld {
     this.leafMoneyMesh = spawnProp('prop_leaf_money');
     this.leafMoneyMesh.position.y = 0.015;
     this.leafMoneyMesh.visible = false;
-    this.cashTrayGroup.add(trayPlate, this.cashNotesMesh, this.leafMoneyMesh);
+
+    // UV fluorescent cyan Penguin watermark glow (real bills) vs crimson spirit vein glow (cursed leaf)
+    const uvRealCanvas = document.createElement('canvas');
+    uvRealCanvas.width = 128;
+    uvRealCanvas.height = 64;
+    const urctx = uvRealCanvas.getContext('2d')!;
+    urctx.clearRect(0, 0, 128, 64);
+    drawPenguinEmblem(urctx, 64, 32, 24);
+    const uvRealTex = new THREE.CanvasTexture(uvRealCanvas);
+    uvRealTex.colorSpace = THREE.SRGBColorSpace;
+    this.uvCashGlowMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.18, 0.09),
+      new THREE.MeshBasicMaterial({ map: uvRealTex, transparent: true, opacity: 0.95 })
+    );
+    this.uvCashGlowMesh.rotation.x = -Math.PI / 2;
+    this.uvCashGlowMesh.position.y = 0.036;
+    this.uvCashGlowMesh.visible = false;
+
+    const uvFakeCanvas = document.createElement('canvas');
+    uvFakeCanvas.width = 128;
+    uvFakeCanvas.height = 64;
+    const ufctx = uvFakeCanvas.getContext('2d')!;
+    ufctx.clearRect(0, 0, 128, 64);
+    ufctx.strokeStyle = '#ff2a4b';
+    ufctx.lineWidth = 3;
+    ufctx.beginPath();
+    ufctx.moveTo(14, 32);
+    ufctx.lineTo(114, 32);
+    for (let x = 28; x <= 100; x += 18) {
+      ufctx.moveTo(x, 32);
+      ufctx.lineTo(x + 12, 12);
+      ufctx.moveTo(x, 32);
+      ufctx.lineTo(x + 12, 52);
+    }
+    ufctx.stroke();
+    const uvFakeTex = new THREE.CanvasTexture(uvFakeCanvas);
+    uvFakeTex.colorSpace = THREE.SRGBColorSpace;
+    this.uvLeafGlowMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.18, 0.09),
+      new THREE.MeshBasicMaterial({ map: uvFakeTex, transparent: true, opacity: 0.95 })
+    );
+    this.uvLeafGlowMesh.rotation.x = -Math.PI / 2;
+    this.uvLeafGlowMesh.position.y = 0.036;
+    this.uvLeafGlowMesh.visible = false;
+
+    this.cashTrayGroup.add(trayPlate, this.cashNotesMesh, this.leafMoneyMesh, this.uvCashGlowMesh, this.uvLeafGlowMesh);
     this.scene.add(this.cashTrayGroup);
     this.registerInteractable({ id: 'cash_tray', object: this.cashTrayGroup, range: 2.9, kind: 'cash_tray' });
 
-    // Countertop Security CRT Monitor (.glb) + LIVE 3D Curved Screen Plane + Tactile Bezel Buttons!
+    // Countertop Security CRT Monitor (.glb) + LIVE 3D Curved Screen Plane facing player at (-5.0, 1.65)
     const counterCctv = spawnProp('prop_cctv_crt');
-    counterCctv.position.set(-6.32, 1.02, 5.82);
-    counterCctv.rotation.y = 0.38;
+    counterCctv.position.set(-3.38, 1.02, 2.86);
+    counterCctv.rotation.y = Math.PI - 0.36;
 
-    // Exact prop_cctv_crt local screen face sits at Y = 0.288m, Z = +0.1917m (W = 0.41m, H = 0.25m)
     const liveCrtScreen = this.createCurvedCrtScreenMesh(0.404, 0.244);
     liveCrtScreen.position.set(0, 0.288, 0.194);
     counterCctv.add(liveCrtScreen);
 
     this.scene.add(counterCctv);
-    this.registerInteractable({ id: 'counter_cctv', object: counterCctv, range: 3.0, kind: 'counter_cctv' });
+    this.registerInteractable({ id: 'counter_cctv', object: counterCctv, range: 3.1, kind: 'counter_cctv' });
 
     // Two interactive physical bezel buttons mounted right on the CRT lower control strip
     const camBtnMesh = new THREE.Mesh(
@@ -1266,7 +1320,7 @@ export class StoreWorld {
     );
     camBtnMesh.position.set(-0.068, 0.100, 0.198);
     counterCctv.add(camBtnMesh);
-    this.registerInteractable({ id: 'counter_cctv_cam', object: camBtnMesh, range: 3.0, kind: 'counter_cctv' });
+    this.registerInteractable({ id: 'counter_cctv_cam', object: camBtnMesh, range: 3.1, kind: 'counter_cctv' });
 
     const nvBtnMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.044, 0.026, 0.016),
@@ -1279,11 +1333,12 @@ export class StoreWorld {
     );
     nvBtnMesh.position.set(0.038, 0.100, 0.198);
     counterCctv.add(nvBtnMesh);
-    this.registerInteractable({ id: 'counter_cctv_nv', object: nvBtnMesh, range: 3.0, kind: 'counter_cctv' });
+    this.registerInteractable({ id: 'counter_cctv_nv', object: nvBtnMesh, range: 3.1, kind: 'counter_cctv' });
 
     // Receipt Printer + Scare 1 Hidden Tiny Grey Hand
     const printerGroup = new THREE.Group();
-    printerGroup.position.set(-5.42, 1.12, 5.85);
+    printerGroup.position.set(-4.18, 1.12, 2.85);
+    printerGroup.rotation.y = Math.PI;
     const pBox = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 0.18, 0.26),
       new THREE.MeshStandardMaterial({ color: 0x1a2026 })
@@ -1305,35 +1360,46 @@ export class StoreWorld {
     this.receiptHand.visible = false;
     printerGroup.add(this.receiptHand);
     this.scene.add(printerGroup);
-    this.registerInteractable({ id: 'receipt_printer', object: printerGroup, range: 2.6, kind: 'receipt_printer' });
+    this.registerInteractable({ id: 'receipt_printer', object: printerGroup, range: 2.8, kind: 'receipt_printer' });
 
-    // Printed Rulebook Binder on counter
+    // Clerk #13's Laminated Night Shift Survival Rules Sheet beside CRT monitor
     const book = new THREE.Mesh(
-      new THREE.BoxGeometry(0.3, 0.05, 0.38),
-      new THREE.MeshStandardMaterial({ color: 0x7a2a2a, roughness: 0.72 })
+      new THREE.BoxGeometry(0.30, 0.025, 0.38),
+      new THREE.MeshStandardMaterial({
+        color: 0xf2eee2,
+        emissive: 0x451212,
+        emissiveIntensity: 0.35,
+        roughness: 0.65,
+      })
     );
-    book.position.set(-5.82, 1.045, 5.92);
+    book.position.set(-3.86, 1.032, 2.66);
+    const stampStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.008, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0xcc2222, emissive: 0x881111, emissiveIntensity: 0.5 })
+    );
+    stampStripe.position.set(0, 0.015, -0.09);
+    book.add(stampStripe);
     this.scene.add(book);
-    this.registerInteractable({ id: 'rulebook_prop', object: book, range: 2.9, kind: 'rulebook_prop' });
+    this.registerInteractable({ id: 'rulebook_prop', object: book, range: 3.1, kind: 'rulebook_prop' });
 
-    // Employee Landline Phone (.glb) on back credenza
+    // Red Employee Landline Phone (.glb) on West credenza near counter
     const phone = spawnProp('prop_store_phone');
-    phone.position.set(-8.25, 1.02, 6.45);
+    phone.position.set(-8.25, 1.02, 1.65);
     phone.rotation.y = Math.PI / 2;
     this.scene.add(phone);
-    this.registerInteractable({ id: 'store_phone', object: phone, range: 2.9, kind: 'store_phone' });
+    this.registerInteractable({ id: 'store_phone', object: phone, range: 3.0, kind: 'store_phone' });
 
-    // Back Clerk Credenza supporting Vintage Radio, Steamed Bun Warmer & Hot Coffee Dispenser
+    // Back Clerk Credenza supporting Vintage Radio
     const radioShelf = new THREE.Mesh(
       new THREE.BoxGeometry(0.68, 0.95, 1.75),
       new THREE.MeshStandardMaterial({ color: 0x24333b, roughness: 0.62, metalness: 0.12 })
     );
-    radioShelf.position.set(-8.45, 0.475, 8.12);
+    radioShelf.position.set(-8.45, 0.475, 0.72);
     this.scene.add(radioShelf);
-    this.addCollider(-8.9, -8.0, 7.22, 9.02);
+    this.addCollider(-8.9, -8.0, -0.18, 1.62);
 
     const radio = spawnProp('prop_vintage_radio');
-    radio.position.set(-8.35, 0.95, 8.15);
+    radio.position.set(-8.35, 0.95, 0.55);
     radio.rotation.y = Math.PI / 2;
     this.radioDialLight = new THREE.PointLight(0xffaa33, 0, 2.4, 1.6);
     this.radioDialLight.position.set(0, 0.16, 0.12);
@@ -1341,29 +1407,30 @@ export class StoreWorld {
     this.scene.add(radio);
     this.registerInteractable({ id: 'vintage_radio', object: radio, range: 3.0, kind: 'vintage_radio' });
 
-    // Employee Badge
+    // Employee Badge (#14 Lin Mo) on counter
     const badge = new THREE.Mesh(
       new THREE.BoxGeometry(0.15, 0.02, 0.2),
       new THREE.MeshStandardMaterial({ color: 0x5bc6d6, emissive: 0x1b4d57, emissiveIntensity: 0.5 })
     );
-    badge.position.set(-5.82, 1.03, 5.52);
+    badge.position.set(-3.86, 1.03, 3.08);
     this.scene.add(badge);
     this.registerInteractable({ id: 'employee_badge', object: badge, range: 2.8, kind: 'employee_badge' });
 
-    // Sticky note reminder on counter edge
+    // Sticky note reminder on counter back edge (facing -Z player)
     const note = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.22, 0.22),
+      new THREE.PlaneGeometry(0.24, 0.24),
       new THREE.MeshStandardMaterial({
-        map: createStickyNoteTexture(['CHECK CCTV NV', 'RING RED BELL', 'ON ANOMALIES!']),
+        map: createStickyNoteTexture(['[V] UV CHECK', '[R] MAINTENANCE', '[H] HIDE CABINET']),
         roughness: 0.85,
       })
     );
-    note.position.set(-4.85, 0.86, 6.32);
+    note.position.set(-4.75, 0.86, 2.38);
+    note.rotation.y = Math.PI;
     this.scene.add(note);
 
-    // Manager Verification Terminal: Sleek Flat Slim Office LCD Ledger Monitor + Low-Profile Keyboard
+    // Manager Verification Terminal along West Wall behind counter (clear of Time Clock!)
     const termGroup = new THREE.Group();
-    termGroup.position.set(-8.4, 1.0, 5.5);
+    termGroup.position.set(-8.4, 1.0, -1.45);
     const termDesk = new THREE.Mesh(
       new THREE.BoxGeometry(0.75, 1.0, 2.15),
       new THREE.MeshStandardMaterial({ color: 0x2a3b44, roughness: 0.62 })
@@ -1407,7 +1474,6 @@ export class StoreWorld {
     lcdPwrLed.position.set(0.185, -0.128, 0.016);
     lcdPanel.add(lcdBezel, lcdScreen, lcdPwrLed);
 
-    // Low-profile office keyboard & mouse in front of LCD monitor
     const kbBody = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.014, 0.118), lcdChassisMat);
     kbBody.position.set(-0.02, 0.008, 0.155);
     kbBody.rotation.x = 0.05;
@@ -1423,91 +1489,111 @@ export class StoreWorld {
     lcdGroup.add(lcdBase, lcdNeck, lcdPanel, kbBody, kbKeys, mouseMesh);
     termGroup.add(termDesk, lcdGroup);
     this.scene.add(termGroup);
-    this.addCollider(-8.9, -7.95, 4.55, 6.65);
+    this.addCollider(-8.9, -7.95, -2.4, -0.35);
     this.registerInteractable({ id: 'manager_terminal', object: termGroup, range: 3.0, kind: 'manager_terminal' });
 
-    // Time Clock Punch on West wall
-    const clockBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.42, 0.34),
-      new THREE.MeshStandardMaterial({ color: 0x3b4852, emissive: 0x26444a, emissiveIntensity: 0.6 })
+    // Glowing Emerald Wall Punch-Card Time Clock (Astra V4 prop_time_clock_wall.glb) at (-8.68, 1.48, 2.55)
+    const clockGroup = new THREE.Group();
+    clockGroup.position.set(-8.68, 1.48, 2.55);
+    clockGroup.rotation.y = Math.PI / 2;
+
+    const clockProp = spawnProp('prop_time_clock_wall', { receiveShadow: true });
+    const tcLight = new THREE.PointLight(0x45ff9a, 3.6, 4.0, 1.5);
+    tcLight.position.set(0, 0.04, 0.28);
+    clockGroup.add(clockProp, tcLight);
+    this.scene.add(clockGroup);
+    this.registerInteractable({ id: 'time_clock', object: clockGroup, range: 3.4, kind: 'time_clock' });
+
+    // Warm Vertical Wood-Slat Accent Panel behind West counter & hot-food zone for cozy 24H CN store feel
+    const woodSlatMat = new THREE.MeshStandardMaterial({ color: 0x6b472b, roughness: 0.58, metalness: 0.05 });
+    const woodBackMat = new THREE.MeshStandardMaterial({ color: 0x221914, roughness: 0.78 });
+    const woodBack = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.35, 3.8), woodBackMat);
+    woodBack.position.set(-8.84, 1.95, 7.85);
+    this.scene.add(woodBack);
+    for (let z = 6.05; z <= 9.65; z += 0.14) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.32, 0.065), woodSlatMat);
+      slat.position.set(-8.81, 1.95, z);
+      this.scene.add(slat);
+    }
+
+    // Front Glass Window Dining Bar Set (Astra V4 prop_window_bar_set.glb, width=2.40m, topY=0.95m) + Warm Pendant Light!
+    const windowBar = spawnProp('prop_window_bar_set', { castShadow: false, receiveShadow: true });
+    windowBar.position.set(-5.1, 0, 9.95);
+    windowBar.rotation.y = 0;
+    this.scene.add(windowBar);
+    this.addCollider(-6.35, -3.85, 9.45, 10.35, 'window_bar_set');
+
+    const pendantCord = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 1.32, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1a2026, roughness: 0.5 })
     );
-    clockBox.position.set(-8.8, 1.55, 7.02);
-    this.scene.add(clockBox);
-    this.registerInteractable({ id: 'time_clock', object: clockBox, range: 2.9, kind: 'time_clock' });
+    pendantCord.position.set(-5.1, 2.94, 9.95);
+    const pendantShade = new THREE.Mesh(
+      new THREE.ConeGeometry(0.22, 0.18, 16, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0x1a2630, roughness: 0.4, metalness: 0.28, side: THREE.DoubleSide })
+    );
+    pendantShade.position.set(-5.1, 2.24, 9.95);
+    const pendantBulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xffe4a8, emissive: 0xffbe55, emissiveIntensity: 2.2 })
+    );
+    pendantBulb.position.set(-5.1, 2.18, 9.95);
+    const pendantLight = new THREE.PointLight(0xffca7a, 7.2, 7.5, 1.5);
+    pendantLight.position.set(-5.1, 2.08, 9.95);
+    this.scene.add(pendantCord, pendantShade, pendantBulb, pendantLight);
+
+    // Tutorial Glowing Cyan Floor Guide Dots (6 reusable dots)
+    const dotGeo = new THREE.CircleGeometry(0.085, 16);
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: 0x6ce6f2,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < 6; i++) {
+      const dot = new THREE.Mesh(dotGeo, dotMat.clone());
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.set(-5.0, 0.025, 1.65);
+      dot.visible = false;
+      this.scene.add(dot);
+      this.tutorialGuideDots.push(dot);
+    }
   }
 
   private buildUnderCounterCubbyDetails(): void {
+    // Enclosed Under-Counter Safe Cabinet at (-5.0, 0, 2.85) with Horizontal Louver Slats on +Z front!
     const cubbyGroup = new THREE.Group();
-    cubbyGroup.position.set(-4.6, 0, 5.85);
+    cubbyGroup.position.set(-5.0, 0, 2.85);
 
-    // Clean dark slate interior back & shelf trim covering stretched inner counter wall
-    const backPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.18, 0.8, 0.02),
-      new THREE.MeshStandardMaterial({ color: 0x141d24, roughness: 0.78 })
-    );
-    backPanel.position.set(0, 0.43, -0.33);
-    cubbyGroup.add(backPanel);
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x18232b, roughness: 0.72, metalness: 0.08 });
+    const slatMat = new THREE.MeshStandardMaterial({ color: 0x1f2d37, roughness: 0.64, metalness: 0.12 });
 
-    // Heavy Steel Under-Counter Drop Safe on left side of cubby
+    // Left & Right enclosed cabinet side walls + top ceiling framing louver view cleanly
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.90, 0.96), woodMat);
+    leftWall.position.set(-0.64, 0.45, 0.14);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.90, 0.96), woodMat);
+    rightWall.position.set(0.64, 0.45, 0.14);
+    const topShelf = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.05, 0.96), woodMat);
+    topShelf.position.set(0, 0.88, 0.14);
+    cubbyGroup.add(leftWall, rightWall, topShelf);
+
+    // Front +Z Horizontal Louver Slats at z = +0.58 (proud of counter front apron) with crisp 0.058m viewing slits!
+    const slatCount = 7;
+    for (let i = 0; i < slatCount; i++) {
+      const y = 0.08 + i * 0.112;
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.036, 0.022), slatMat);
+      slat.position.set(0, y, 0.58);
+      slat.rotation.x = -0.15;
+      cubbyGroup.add(slat);
+    }
+
+    // Small interior side drop-safe & receipt roll tucked to the left out of sightline
     const safeBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.42, 0.34),
+      new THREE.BoxGeometry(0.26, 0.32, 0.26),
       new THREE.MeshStandardMaterial({ color: 0x25323b, roughness: 0.45, metalness: 0.28 })
     );
-    safeBody.position.set(-0.36, 0.235, -0.08);
-    const safeDoor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.30, 0.34, 0.02),
-      new THREE.MeshStandardMaterial({ color: 0x32424d, roughness: 0.38, metalness: 0.3 })
-    );
-    safeDoor.position.set(-0.36, 0.225, 0.095);
-    const safeKeypad = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.1, 0.026),
-      new THREE.MeshStandardMaterial({ color: 0x11161a, emissive: 0x1e5c48, emissiveIntensity: 0.7 })
-    );
-    safeKeypad.position.set(-0.31, 0.26, 0.105);
-    const safeHandle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12),
-      new THREE.MeshStandardMaterial({ color: 0xc8b274, roughness: 0.3, metalness: 0.32 })
-    );
-    safeHandle.rotation.x = Math.PI / 2;
-    safeHandle.position.set(-0.43, 0.24, 0.11);
-    cubbyGroup.add(safeBody, safeDoor, safeKeypad, safeHandle);
-
-    // Mounted POS Power Surge Strip + Cable Conduit Tray along upper back
-    const cableTray = new THREE.Mesh(
-      new THREE.BoxGeometry(0.72, 0.045, 0.065),
-      new THREE.MeshStandardMaterial({ color: 0xd8dad4, roughness: 0.5 })
-    );
-    cableTray.position.set(0.14, 0.74, -0.26);
-    const surgeLed = new THREE.Mesh(
-      new THREE.BoxGeometry(0.03, 0.02, 0.07),
-      new THREE.MeshStandardMaterial({ color: 0xff6b35, emissive: 0xff5518, emissiveIntensity: 1.4 })
-    );
-    surgeLed.position.set(-0.16, 0.74, -0.258);
-    cubbyGroup.add(cableTray, surgeLed);
-
-    // Stacked spare thermal receipt paper rolls & green First-Aid kit on right side
-    const rollMat = new THREE.MeshStandardMaterial({ color: 0xeeede4, roughness: 0.65 });
-    for (let i = 0; i < 3; i++) {
-      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.08, 14), rollMat);
-      roll.position.set(0.34 + (i % 2) * 0.095, 0.07 + Math.floor(i / 2) * 0.08, -0.14);
-      cubbyGroup.add(roll);
-    }
-    const firstAid = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.15, 0.09),
-      new THREE.MeshStandardMaterial({ color: 0xecf2ef, roughness: 0.48 })
-    );
-    firstAid.position.set(0.38, 0.11, 0.06);
-    const crossV = new THREE.Mesh(
-      new THREE.BoxGeometry(0.03, 0.09, 0.095),
-      new THREE.MeshStandardMaterial({ color: 0x269b58 })
-    );
-    crossV.position.copy(firstAid.position);
-    const crossH = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.03, 0.095),
-      new THREE.MeshStandardMaterial({ color: 0x269b58 })
-    );
-    crossH.position.copy(firstAid.position);
-    cubbyGroup.add(firstAid, crossV, crossH);
+    safeBody.position.set(-0.46, 0.16, -0.18);
+    cubbyGroup.add(safeBody);
 
     this.scene.add(cubbyGroup);
   }
@@ -1606,10 +1692,26 @@ export class StoreWorld {
     tobGlass.rotation.y = Math.PI / 2;
     this.scene.add(tobGlass);
 
-    // 2. STEAMED BUN WARMER & 24H HOT COFFEE DISPENSER ON CLERK CREDENZA (x = -8.42, z = 7.38..8.90)
-    // Steamed Bun / Nikuman Warm Showcase (z = 7.56, alongside Vintage Radio at z = 8.15)
+    // 2. HOT-FOOD BAR CREDENZA + STEAMED BUN WARMER + ASTRA V4 ODEN STEAMER + 24H HOT COFFEE DISPENSER (x = -8.42, z = 7.20..9.05)
+    const hotFoodBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.95, 2.05),
+      new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.62, metalness: 0.1 })
+    );
+    hotFoodBase.position.set(-8.45, 0.475, 8.12);
+    this.scene.add(hotFoodBase);
+    this.addCollider(-8.9, -8.0, 7.1, 9.15, 'hot_food_bar');
+
+    // Astra V4 Oden Steamer (.glb) right between Bun Warmer & Coffee Dispenser with warm golden glow!
+    const odenSteamer = spawnProp('prop_oden_steamer', { receiveShadow: true });
+    odenSteamer.position.set(-8.42, 0.95, 8.12);
+    odenSteamer.rotation.y = Math.PI / 2;
+    const odenLight = new THREE.PointLight(0xffb85c, 2.6, 3.8, 1.6);
+    odenLight.position.set(-8.15, 1.38, 8.12);
+    this.scene.add(odenSteamer, odenLight);
+
+    // Steamed Bun / Nikuman Warm Showcase (z = 7.42)
     const bunWarmer = new THREE.Group();
-    bunWarmer.position.set(-8.42, 0.95, 7.56);
+    bunWarmer.position.set(-8.42, 0.95, 7.42);
     const warmerBase = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.09, 0.48),
       new THREE.MeshStandardMaterial({ color: 0xb82828, roughness: 0.42, metalness: 0.2 })
@@ -1702,8 +1804,8 @@ export class StoreWorld {
     }
     this.scene.add(coffeeGroup);
 
-    // 3. MOUNT GPT ASTRA'S 8 VINTAGE-MODERN INDONESIAN STORE POSTERS (2x4 ATLAS, 2:1 LANDSCAPE)
-    const posterAtlasTex = new THREE.TextureLoader().load('./media/tex_store_posters_atlas.webp');
+    // 3. MOUNT GEMINI BILINGUAL CN/EN PENGUIN MART STORE POSTERS (2x4 ATLAS)
+    const posterAtlasTex = new THREE.TextureLoader().load('./media/tex_store_posters_cn_atlas.webp');
     posterAtlasTex.colorSpace = THREE.SRGBColorSpace;
     posterAtlasTex.anisotropy = 8;
 
@@ -1754,8 +1856,8 @@ export class StoreWorld {
       this.scene.add(posterGroup);
     };
 
-    // 1. WASPADA UANG PALSU (West wall right beside/ahead of Checkout Counter)
-    addAtlasPoster(0, 2, -8.83, 1.92, 2.55, Math.PI / 2);
+    // 1. NIGHT SHIFT ROSTER / ANTI-COUNTERFEIT (shifted cleanly above Time Clock at z=2.55 so zero overlap!)
+    addAtlasPoster(0, 2, -8.83, 2.26, 2.55, Math.PI / 2);
     // 2. MI PEDAS (West wall mid-aisle)
     addAtlasPoster(1, 0, -8.83, 1.92, -0.35, Math.PI / 2);
     // 3. CCTV 24 JAM (West wall back section)
@@ -3083,7 +3185,7 @@ export class StoreWorld {
     // CAM03: Central Aisles & Cold Chiller | CAM04: Warehouse / Gudang
     this.cctvCameras.push(
       { id: 'CAM01', pos: new THREE.Vector3(-4.2, 3.25, 9.8), lookAt: new THREE.Vector3(0.4, 1.2, 11.2) },
-      { id: 'CAM02', pos: new THREE.Vector3(-4.4, 2.75, 1.6), lookAt: new THREE.Vector3(-4.5, 1.25, 5.6) },
+      { id: 'CAM02', pos: new THREE.Vector3(-5.0, 2.75, 6.8), lookAt: new THREE.Vector3(-5.0, 1.25, 2.85) },
       { id: 'CAM03', pos: new THREE.Vector3(6.2, 3.25, 4.6), lookAt: new THREE.Vector3(4.2, 1.1, -0.8) },
       { id: 'CAM04', pos: new THREE.Vector3(-6.8, 3.25, -5.3), lookAt: new THREE.Vector3(-2.5, 1.1, -8.5) }
     );
@@ -3101,8 +3203,34 @@ export class StoreWorld {
     this.plasticBagGroup.scale.set(s, s, s);
   }
 
-  public setShutterClosed(closed: boolean): void {
-    this.targetShutterClosed = closed ? 1 : 0;
+  public setUvCashHighlight(uvOn: boolean, isLeaf: boolean): void {
+    this.uvCashGlowMesh.visible = uvOn && this.cashNotesMesh.visible && !isLeaf;
+    this.uvLeafGlowMesh.visible = uvOn && this.leafMoneyMesh.visible && isLeaf;
+  }
+
+  public flipMaintenancePlacard(up: boolean): void {
+    this.targetPlacardUp = up ? 1 : 0;
+  }
+
+  public updateFloorGuideDots(from: THREE.Vector3, to: THREE.Vector3 | null, elapsed: number): void {
+    if (!to) {
+      for (const dot of this.tutorialGuideDots) dot.visible = false;
+      return;
+    }
+    for (let i = 0; i < this.tutorialGuideDots.length; i++) {
+      const dot = this.tutorialGuideDots[i];
+      const t = (i + 1) / (this.tutorialGuideDots.length + 1);
+      dot.position.set(
+        THREE.MathUtils.lerp(from.x, to.x, t),
+        0.025,
+        THREE.MathUtils.lerp(from.z, to.z, t)
+      );
+      dot.visible = true;
+      const pulse = 0.45 + 0.55 * Math.sin(elapsed * 4.5 - i * 0.6);
+      (dot.material as THREE.MeshBasicMaterial).opacity = pulse * 0.82;
+      const sc = 0.78 + pulse * 0.32;
+      dot.scale.set(sc, sc, 1);
+    }
   }
 
   public setRadioActive(active: boolean): void {
@@ -3144,18 +3272,22 @@ export class StoreWorld {
     if (key === this.lastRegisterText || !this.registerScreenSurface) return;
     this.lastRegisterText = key;
     const { ctx, texture } = this.registerScreenSurface;
+    // POS Display Header with Penguin Mart brand
     ctx.fillStyle = '#071612';
     ctx.fillRect(0, 0, 256, 128);
     ctx.strokeStyle = '#2dc48d';
     ctx.lineWidth = 4;
     ctx.strokeRect(4, 4, 248, 120);
-    ctx.fillStyle = '#6bffb8';
-    ctx.font = 'bold 44px ui-monospace, monospace';
+    ctx.fillStyle = '#6ce6f2';
+    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(line1.slice(0, 12), 128, 62);
+    ctx.fillText(`${BRAND_CONFIG.nameZh} · ${BRAND_CONFIG.nameEn}`, 128, 22);
+    ctx.fillStyle = '#6bffb8';
+    ctx.font = 'bold 40px ui-monospace, monospace';
+    ctx.fillText(line1.slice(0, 12), 128, 68);
     ctx.fillStyle = '#a8e6cf';
-    ctx.font = 'bold 22px ui-monospace, monospace';
-    ctx.fillText(line2.slice(0, 18), 128, 102);
+    ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", ui-monospace, monospace';
+    ctx.fillText(line2.slice(0, 18), 128, 106);
     texture.needsUpdate = true;
   }
 
@@ -3293,9 +3425,16 @@ export class StoreWorld {
     this.slidingDoorL.position.x = -0.9 - this.doorOpenAmount * 1.15;
     this.slidingDoorR.position.x = 0.9 + this.doorOpenAmount * 1.15;
 
-    // Rolling counter shutter animation
-    this.shutterClosedAmount += (this.targetShutterClosed - this.shutterClosedAmount) * Math.min(1, dt * 9);
-    this.shutterMesh.position.y = 3.62 - this.shutterClosedAmount * 1.88;
+    // Astra V4 prop_polite_placard.glb PlacardHinge smooth local-X flip animation
+    this.placardUpAmount += (this.targetPlacardUp - this.placardUpAmount) * Math.min(1, dt * 10);
+    if (this.maintenancePlacardGroup) {
+      const hinge = this.maintenancePlacardGroup.getObjectByName('PlacardHinge');
+      if (hinge) {
+        hinge.rotation.x = this.placardUpAmount * Math.PI;
+      } else {
+        this.maintenancePlacardGroup.rotation.x = (1 - this.placardUpAmount) * (Math.PI / 2 - 0.08);
+      }
+    }
 
     // Levitating flying goods animation in Aisle 2
     if (this.flyingAnomalyActive) {

@@ -6,6 +6,7 @@ export interface InputFrame {
   lookDeltaX: number;
   lookDeltaY: number;
   sprint: boolean;
+  holdingBreath: boolean;
 }
 
 export class InputManager {
@@ -33,10 +34,16 @@ export class InputManager {
   public onInteract?: () => void;
   public onDrop?: () => void;
   public onInspect?: () => void;
+  public onPoliteRefusal?: () => void;
+  public onToggleUvLight?: () => void;
+  public onToggleHide?: () => void;
+  public onToggleFullscreen?: () => void;
   public onToggleRulebook?: () => void;
   public onToggleCctv?: () => void;
   public onTogglePause?: () => void;
   public onChoiceKey?: (index: number) => void;
+  public onDigitKey?: (index: number) => void;
+  public onPointerLockChange?: (locked: boolean) => void;
   public onUserGesture?: () => void;
   public onPortraitChange?: (blocked: boolean) => void;
   public onViewportChange?: () => void;
@@ -47,12 +54,20 @@ export class InputManager {
     this.checkOrientation();
   }
 
+  public isPointerLocked(): boolean {
+    return this.pointerLocked;
+  }
+
   public setOverlayOpen(open: boolean): void {
     this.overlayOpen = open;
     if (open) {
       this.clearAllHeldInputs();
-      if (document.pointerLockElement === this.canvas) {
-        document.exitPointerLock?.();
+      try {
+        if (document.pointerLockElement === this.canvas) {
+          document.exitPointerLock?.();
+        }
+      } catch {
+        // Ignore in restricted iframes
       }
     } else {
       this.refocusCanvas();
@@ -111,13 +126,18 @@ export class InputManager {
     try {
       this.canvas.focus({ preventScroll: true });
     } catch {
-      this.canvas.focus();
+      try {
+        this.canvas.focus();
+      } catch {
+        // Ignore
+      }
     }
   }
 
   public requestPointerLockSafe(): void {
     if (this.isTouchDevice() || this.overlayOpen) return;
     try {
+      if (document.pointerLockElement === this.canvas) return;
       if (this.canvas.requestPointerLock) {
         const res = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
         if (res && typeof res.catch === 'function') {
@@ -128,6 +148,39 @@ export class InputManager {
       }
     } catch {
       // Fallback to click-drag look
+    }
+  }
+
+  public toggleFullscreenSafe(autoLockInGameplay = true): void {
+    try {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      const isFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+      if (isFs) {
+        if (doc.exitFullscreen) {
+          void Promise.resolve(doc.exitFullscreen()).catch(() => {});
+        } else if (doc.webkitExitFullscreen) {
+          void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+        }
+      } else {
+        if (el.requestFullscreen) {
+          void Promise.resolve(el.requestFullscreen())
+            .then(() => {
+              if (autoLockInGameplay && !this.overlayOpen) this.requestPointerLockSafe();
+            })
+            .catch(() => {});
+        } else if (el.webkitRequestFullscreen) {
+          void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+          if (autoLockInGameplay && !this.overlayOpen) this.requestPointerLockSafe();
+        }
+      }
+    } catch {
+      // Ignore in restricted craft.qq iframes
     }
   }
 
@@ -165,7 +218,7 @@ export class InputManager {
     if (this.overlayOpen || this.portraitBlocked) {
       this.lookDeltaX = 0;
       this.lookDeltaY = 0;
-      return { moveX: 0, moveZ: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: false };
+      return { moveX: 0, moveZ: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: false, holdingBreath: false };
     }
 
     let moveX = this.joyX;
@@ -182,9 +235,9 @@ export class InputManager {
       moveZ /= len;
     }
 
-    // Gentle low-pass smoothing on look delta to avoid frame-spike jitters in drag-look
-    this.smoothLookX = this.smoothLookX * 0.28 + this.lookDeltaX * 0.72;
-    this.smoothLookY = this.smoothLookY * 0.28 + this.lookDeltaY * 0.72;
+    // Gentle low-pass smoothing on look delta to avoid frame-spike jitters
+    this.smoothLookX = this.smoothLookX * 0.24 + this.lookDeltaX * 0.76;
+    this.smoothLookY = this.smoothLookY * 0.24 + this.lookDeltaY * 0.76;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
 
@@ -194,8 +247,8 @@ export class InputManager {
 
     const outX = Math.abs(this.smoothLookX) < 0.00005 ? 0 : this.smoothLookX * sens;
     const outY = Math.abs(this.smoothLookY) < 0.00005 ? 0 : this.smoothLookY * sens * inv;
-    this.smoothLookX *= 0.25;
-    this.smoothLookY *= 0.25;
+    this.smoothLookX *= 0.22;
+    this.smoothLookY *= 0.22;
 
     return {
       moveX,
@@ -207,6 +260,7 @@ export class InputManager {
         this.pressed.has('ShiftRight') ||
         this.joySprint ||
         this.uiSprint,
+      holdingBreath: this.pressed.has('Space'),
     };
   }
 
@@ -230,16 +284,29 @@ export class InputManager {
     });
 
     document.addEventListener('pointerlockchange', () => {
-      this.pointerLocked = document.pointerLockElement === this.canvas;
+      const locked = document.pointerLockElement === this.canvas;
+      this.pointerLocked = locked;
+      if (locked) {
+        this.isDragging = false;
+        this.dragPointerId = null;
+      }
+      this.onPointerLockChange?.(locked);
     });
 
-    // Click-drag & touch-drag look directly on canvas (iframe-safe)
+    // Clicking canvas during gameplay locks mouse for 360-deg FPS free-look;
+    // when already locked, Left Click triggers interact ([E]); when unlocked/iframe, smooth drag fallback works automatically.
     this.canvas.addEventListener('pointerdown', (e) => {
       this.onUserGesture?.();
       this.refocusCanvas();
       if (this.overlayOpen || this.portraitBlocked) return;
 
       if (e.pointerType === 'mouse' && e.button === 0) {
+        if (this.pointerLocked) {
+          this.onInteract?.();
+          return;
+        }
+        // Request FPS pointer lock immediately on desktop click, and also arm drag fallback in case iframe denies lock
+        this.requestPointerLockSafe();
         this.isDragging = true;
         this.dragPointerId = e.pointerId;
         this.lastDragX = e.clientX;
@@ -294,6 +361,13 @@ export class InputManager {
     window.addEventListener('keydown', (e) => {
       this.onUserGesture?.();
 
+      if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        this.toggleFullscreenSafe(true);
+        this.onToggleFullscreen?.();
+        return;
+      }
+
       if (e.code === 'Escape') {
         this.onTogglePause?.();
         return;
@@ -305,12 +379,17 @@ export class InputManager {
         return;
       }
 
-      if (e.code === 'Digit1') {
-        this.onChoiceKey?.(0);
-      } else if (e.code === 'Digit2') {
-        this.onChoiceKey?.(1);
-      } else if (e.code === 'Digit3') {
-        this.onChoiceKey?.(2);
+      if (!e.repeat) {
+        if (e.code === 'Digit1') {
+          this.onChoiceKey?.(0);
+          this.onDigitKey?.(0);
+        } else if (e.code === 'Digit2') {
+          this.onChoiceKey?.(1);
+          this.onDigitKey?.(1);
+        } else if (e.code === 'Digit3') {
+          this.onChoiceKey?.(2);
+          this.onDigitKey?.(2);
+        }
       }
 
       if (this.overlayOpen || this.portraitBlocked) return;
@@ -336,7 +415,9 @@ export class InputManager {
       if (!e.repeat) {
         if (e.code === 'KeyE') this.onInteract?.();
         if (e.code === 'KeyQ' || e.code === 'KeyG') this.onDrop?.();
-        if (e.code === 'KeyR') this.onInspect?.();
+        if (e.code === 'KeyR') this.onPoliteRefusal?.();
+        if (e.code === 'KeyV') this.onToggleUvLight?.();
+        if (e.code === 'KeyH') this.onToggleHide?.();
         if (e.code === 'KeyC') this.onToggleCctv?.();
       }
     });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BRAND_CONFIG, drawPenguinEmblem } from '../core/BrandConfig';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -20,19 +21,20 @@ function toTexture(c: HTMLCanvasElement, repeatX = 1, repeatY = 1, srgb = true):
 
 export function createFloorTileTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#c8c3b4';
+  // Warm cream-ivory porcelain convenience store tiles
+  ctx.fillStyle = '#ddd7c8';
   ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 650; i++) {
+  for (let i = 0; i < 520; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const r = 1 + Math.random() * 2.5;
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(92,98,86,0.14)' : 'rgba(255,255,250,0.12)';
+    const r = 1 + Math.random() * 2.2;
+    ctx.fillStyle = Math.random() > 0.45 ? 'rgba(255,252,244,0.18)' : 'rgba(128,122,110,0.09)';
     ctx.fillRect(x, y, r, r);
   }
 
-  ctx.strokeStyle = '#73766c';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#9a9588';
+  ctx.lineWidth = 2.5;
   ctx.strokeRect(0, 0, 128, 128);
   ctx.strokeRect(128, 0, 128, 128);
   ctx.strokeRect(0, 128, 128, 128);
@@ -104,18 +106,22 @@ export function createNeonSignTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 8;
   ctx.strokeRect(12, 12, 1000, 232);
 
+  // Retro-neon Penguin Mart emblem on left & right of fascia sign
+  drawPenguinEmblem(ctx, 118, 128, 68);
+  drawPenguinEmblem(ctx, 906, 128, 68);
+
   ctx.shadowColor = '#5ae8f5';
   ctx.shadowBlur = 22;
   ctx.fillStyle = '#d8fbff';
-  ctx.font = '900 72px system-ui, sans-serif';
+  ctx.font = '900 66px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('THE NEW WORLD MART', 512, 118);
+  ctx.fillText(`${BRAND_CONFIG.nameZh} · ${BRAND_CONFIG.nameEn}`, 512, 116);
 
   ctx.shadowColor = '#ff6b6b';
   ctx.shadowBlur = 14;
   ctx.fillStyle = '#ff9a9a';
-  ctx.font = '700 38px system-ui, sans-serif';
-  ctx.fillText('OPEN 24 HOURS', 512, 192);
+  ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(`${BRAND_CONFIG.branchZh} · 24H`, 512, 192);
 
   return toTexture(c, 1, 1, true);
 }

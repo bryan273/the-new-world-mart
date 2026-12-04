@@ -5,14 +5,14 @@ import { CashierHands } from './CashierHands';
 
 export class PlayerController {
   public readonly camera: THREE.PerspectiveCamera;
-  public readonly position = new THREE.Vector3(-4.6, 1.66, 7.6);
-  public yaw = 0; // 0 looks toward -Z
-  public pitch = 0;
+  public readonly position = new THREE.Vector3(-5.0, 1.66, 1.65);
+  public yaw = Math.PI; // Math.PI looks toward +Z (Entrance, Street, Aisles)
+  public pitch = -0.05;
   public readonly radius = 0.36;
   public readonly standingEyeHeight = 1.66;
   public eyeHeight = 1.66;
   public isHiding = false;
-  private savedStandingPos = new THREE.Vector3(-4.6, 1.66, 7.6);
+  private savedStandingPos = new THREE.Vector3(-5.0, 1.66, 1.65);
 
   private bobPhase = 0;
   private stepAccum = 0;
@@ -41,19 +41,21 @@ export class PlayerController {
     this.syncCamera();
   }
 
-  public setHiding(hiding: boolean, alcoveX = -2.82, alcoveZ = 6.62): void {
+  public setHiding(hiding: boolean, alcoveX = -5.0, alcoveZ = 3.31): void {
     if (hiding && !this.isHiding) {
       this.savedStandingPos.copy(this.position);
       this.isHiding = true;
-      this.eyeHeight = 0.56;
+      this.eyeHeight = 0.48;
       this.position.set(alcoveX, this.eyeHeight, alcoveZ);
-      this.yaw = -0.52;
-      this.pitch = 0.04;
+      this.yaw = Math.PI; // Peer out directly through louver slats (z=3.43) onto glossy customer floor!
+      this.pitch = -0.05;
       this.syncCamera();
     } else if (!hiding && this.isHiding) {
       this.isHiding = false;
       this.eyeHeight = this.standingEyeHeight;
-      this.position.set(this.savedStandingPos.x, this.eyeHeight, Math.max(6.95, this.savedStandingPos.z));
+      this.position.set(this.savedStandingPos.x, this.eyeHeight, Math.min(1.85, this.savedStandingPos.z));
+      this.yaw = Math.PI;
+      this.pitch = -0.05;
       this.syncCamera();
     }
   }

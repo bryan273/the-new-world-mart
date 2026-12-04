@@ -60,6 +60,15 @@ export interface ShiftSnapshot {
   playerHiding: boolean;
   shutterClosed: boolean;
   cctvNightVision: boolean;
+  uvLightOn: boolean;
+  holdingBreath: boolean;
+  breathStamina: number; // 0..100
+  composure: number; // 0..100 (drops when staring at q2 face)
+  rulesPinned: boolean;
+  testedUv: boolean;
+  testedHide: boolean;
+  fakeRule6Active: boolean;
+  fakeRule6Crossed: boolean;
   v2EndingCode: V2EndingCode | null;
   trust: number;
   awareness: number;
@@ -96,8 +105,8 @@ export interface ShiftSnapshot {
   rulePhases: Record<RuleId, RulePhase>;
 }
 
-const CHECKPOINT_KEY = 'nwm_checkpoint_v2';
-const ENDINGS_UNLOCKED_KEY = 'nwm_unlocked_endings_v2';
+const CHECKPOINT_KEY = 'pm_checkpoint_v4';
+const ENDINGS_UNLOCKED_KEY = 'pm_unlocked_endings_v4';
 
 export function createInitialSnapshot(): ShiftSnapshot {
   return {
@@ -121,6 +130,15 @@ export function createInitialSnapshot(): ShiftSnapshot {
     playerHiding: false,
     shutterClosed: false,
     cctvNightVision: false,
+    uvLightOn: false,
+    holdingBreath: false,
+    breathStamina: 100,
+    composure: 100,
+    rulesPinned: false,
+    testedUv: false,
+    testedHide: false,
+    fakeRule6Active: false,
+    fakeRule6Crossed: false,
     v2EndingCode: null,
     trust: 0,
     awareness: 0,

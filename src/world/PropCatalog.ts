@@ -29,7 +29,12 @@ export type PropId =
   | 'prop_cardboard_crate'
   | 'prop_cursed_parcel'
   | 'prop_cash_notes'
-  | 'prop_leaf_money';
+  | 'prop_leaf_money'
+  | 'prop_uv_penlight'
+  | 'prop_time_clock_wall'
+  | 'prop_polite_placard'
+  | 'prop_oden_steamer'
+  | 'prop_window_bar_set';
 
 export interface SpawnPropOptions {
   scale?: number;
@@ -72,6 +77,11 @@ export const ALL_PROP_IDS: readonly PropId[] = [
   'prop_cursed_parcel',
   'prop_cash_notes',
   'prop_leaf_money',
+  'prop_uv_penlight',
+  'prop_time_clock_wall',
+  'prop_polite_placard',
+  'prop_oden_steamer',
+  'prop_window_bar_set',
 ] as const;
 
 const PROP_FALLBACK_SPECS: Record<PropId, PropFallbackSpec> = {
@@ -103,6 +113,11 @@ const PROP_FALLBACK_SPECS: Record<PropId, PropFallbackSpec> = {
   prop_cursed_parcel: { dims: [0.54, 0.42, 0.44], color: 0x573d2e, accent: 0xad1a1f },
   prop_cash_notes: { dims: [0.18, 0.03, 0.1], color: 0x9cd1a9, accent: 0xf2e6bd },
   prop_leaf_money: { dims: [0.19, 0.03, 0.12], color: 0x17381f, accent: 0x0f2113 },
+  prop_uv_penlight: { dims: [0.025, 0.025, 0.16], color: 0x242a34, accent: 0x8a3dff },
+  prop_time_clock_wall: { dims: [0.36, 0.48, 0.14], color: 0x162b26, accent: 0x45ff9a },
+  prop_polite_placard: { dims: [0.28, 0.22, 0.12], color: 0x1e262e, accent: 0xf2cf46 },
+  prop_oden_steamer: { dims: [0.58, 0.34, 0.44], color: 0xc8d0d4, accent: 0xd97a2b },
+  prop_window_bar_set: { dims: [2.4, 0.95, 0.52], color: 0x8c5e3c, accent: 0x253038 },
 };
 
 const sharedLoader = new GLTFLoader();

@@ -278,27 +278,31 @@ export class ActorManager {
         inst.legL = legLFound;
         inst.legR = legRFound;
 
-        // Attach 3D turquoise shopping basket prop to right forearm/hand offset
-        const s = cfg.height / 1.72;
+        // Attach unmodified base-origin prop_shopping_basket.glb directly to Astra V4 BasketMount_R at local identity!
         const basketMount = new THREE.Group();
         basketMount.name = `${cfg.id}_basket_mount`;
         const basketProp = spawnProp('prop_shopping_basket', {
-          scale: 0.78,
+          scale: 1.0,
           castShadow: true,
           receiveShadow: true,
         });
+        basketProp.position.set(0, 0, 0);
+        basketProp.rotation.set(0, 0, 0);
+        basketProp.scale.set(1, 1, 1);
         basketProp.traverse((child) => {
           child.userData.interactableId = `npc_${cfg.id}`;
         });
-        // Hang basket upright below right palm when LowerArm_R is flexed ~70 deg forward in carry_basket
-        if (lowerArmRFound) {
-          basketMount.position.set(0.0, 0.30 * s, -0.015 * s);
-          basketMount.rotation.set(-1.46, 0.0, -0.18);
-          basketProp.position.set(0.0, -0.21, 0.0);
-          (lowerArmRFound as THREE.Object3D).add(basketMount);
+
+        const socketMount =
+          model.getObjectByName('BasketMount_R') || model.getObjectByName('BasketGripSocket_R');
+        if (socketMount) {
+          basketMount.position.set(0, 0, 0);
+          basketMount.rotation.set(0, 0, 0);
+          basketMount.scale.set(1, 1, 1);
+          socketMount.add(basketMount);
         } else {
-          basketMount.position.set(-0.24 * s, 0.88 * s, 0.24 * s);
-          basketProp.position.set(0.0, -0.21, 0.0);
+          const s = cfg.height / 1.72;
+          basketMount.position.set(-0.24 * s, 0.82 * s, 0.22 * s);
           inst.root.add(basketMount);
         }
         basketMount.add(basketProp);

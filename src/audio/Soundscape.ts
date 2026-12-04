@@ -1,8 +1,10 @@
 import { settingsStore, GameSettings } from '../core/Settings';
+import { getLocale } from '../i18n';
 
 type SampleKey =
   | 'rain_loop'
   | 'store_hum_loop'
+  | 'bgm_penguin_mart'
   | 'thunder_distant'
   | 'door_chime'
   | 'scanner_beep'
@@ -27,11 +29,29 @@ type SampleKey =
   | 'vo_anomaly_2'
   | 'vo_boss_1'
   | 'vo_boss_2'
-  | 'vo_warehouse_breath';
+  | 'vo_warehouse_breath'
+  | 'vo_zh_intro_narrator'
+  | 'vo_zh_phone_briefing'
+  | 'vo_zh_phone_2am_trap'
+  | 'vo_zh_pa_3am_warning'
+  | 'vo_zh_polite_excuse'
+  | 'vo_en_intro_narrator'
+  | 'vo_en_phone_briefing'
+  | 'vo_en_phone_2am_trap'
+  | 'vo_en_pa_3am_warning'
+  | 'vo_en_polite_excuse';
+
+export type LocalizedVoLine =
+  | 'intro_narrator'
+  | 'phone_briefing'
+  | 'phone_2am_trap'
+  | 'pa_3am_warning'
+  | 'polite_excuse';
 
 const ALL_SAMPLE_KEYS: readonly SampleKey[] = [
   'rain_loop',
   'store_hum_loop',
+  'bgm_penguin_mart',
   'thunder_distant',
   'door_chime',
   'scanner_beep',
@@ -57,6 +77,16 @@ const ALL_SAMPLE_KEYS: readonly SampleKey[] = [
   'vo_boss_1',
   'vo_boss_2',
   'vo_warehouse_breath',
+  'vo_zh_intro_narrator',
+  'vo_zh_phone_briefing',
+  'vo_zh_phone_2am_trap',
+  'vo_zh_pa_3am_warning',
+  'vo_zh_polite_excuse',
+  'vo_en_intro_narrator',
+  'vo_en_phone_briefing',
+  'vo_en_phone_2am_trap',
+  'vo_en_pa_3am_warning',
+  'vo_en_polite_excuse',
 ];
 
 const KNOWN_SAMPLE_KEY_SET = new Set<string>(ALL_SAMPLE_KEYS);
@@ -77,6 +107,10 @@ export class Soundscape {
   private manifestDecoded = false;
   private rainSampleActive = false;
   private storeHumSampleActive = false;
+  private bgmSampleActive = false;
+  private bgmSource: AudioBufferSourceNode | null = null;
+  private bgmGain: GainNode | null = null;
+  private activeLocalizedVo: AudioBufferSourceNode | null = null;
 
   // Shared pre-generated procedural noise buffers (zero per-hit allocation)
   private whiteNoiseBuf: AudioBuffer | null = null;
@@ -236,6 +270,8 @@ export class Soundscape {
           this.activateRainSampleLoop(decoded);
         } else if (key === 'store_hum_loop') {
           this.activateStoreHumSampleLoop(decoded);
+        } else if (key === 'bgm_penguin_mart') {
+          this.activateBgmLoop(decoded);
         }
       }
     });
@@ -307,6 +343,61 @@ export class Soundscape {
     if (this.fridgeGain) {
       this.fridgeGain.gain.setTargetAtTime(0.012, now, 0.35);
     }
+  }
+
+  private activateBgmLoop(buffer: AudioBuffer): void {
+    if (!this.ctx || !this.ambienceGain || this.bgmSampleActive) return;
+    this.bgmSampleActive = true;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3400;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 1.5);
+
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.ambienceGain);
+    src.start(now);
+
+    this.bgmSource = src;
+    this.bgmGain = gain;
+  }
+
+  public setAnomalyDetune(active: boolean): void {
+    if (!this.ctx || !this.bgmSource || !this.bgmGain) return;
+    const now = this.ctx.currentTime;
+    // Subtly detune convenience-store chime loop when an anomaly is inside
+    this.bgmSource.playbackRate.setTargetAtTime(active ? 0.945 : 1.0, now, 0.9);
+    this.bgmGain.gain.setTargetAtTime(active ? 0.1 : 0.14, now, 0.6);
+  }
+
+  public playLocalizedVo(line: LocalizedVoLine, gainVal = 0.44): void {
+    if (!this.ctx || !this.voiceGain) return;
+    const langPrefix = getLocale() === 'zh' ? 'zh' : 'en';
+    const key = `vo_${langPrefix}_${line}` as SampleKey;
+    try {
+      this.activeLocalizedVo?.stop();
+    } catch {
+      // Ignore already stopped
+    }
+    this.activeLocalizedVo = this.playSampleOneShot(key, this.voiceGain, gainVal);
+  }
+
+  public stopLocalizedVo(): void {
+    try {
+      this.activeLocalizedVo?.stop();
+    } catch {
+      // Ignore
+    }
+    this.activeLocalizedVo = null;
   }
 
   private playSampleOneShot(

@@ -2,13 +2,13 @@ import type { LocaleDict } from './types';
 
 export const vi: LocaleDict = {
   titleScreen: {
-    title: 'THE NEW WORLD MART',
-    subtitle: 'Ca Đêm: 00:00 đến 06:00. Tuân thủ đúng quy định in sẵn.',
+    title: 'PENGUIN MART · 企鹅便利店',
+    subtitle: 'Ca Nửa Đêm: 00:00 đến 06:00. Tuân thủ quy tắc sinh tồn và tin vào tia UV.',
     play: 'Bắt Đầu Ca Đêm',
     continueShift: 'Tiếp Tục Ca Làm',
     settings: 'Cài Đặt',
-    controlsHint: 'WASD Di chuyển | Chuột / Kéo Nhìn | E Tương tác | Tab Sổ quy định | Shift Chạy',
-    open24Hours: 'THE NEW WORLD MART · MỞ CỬA 24 GIỜ',
+    controlsHint: 'WASD Di chuyển | Chuột Nhìn | E Tương tác | V Đèn UV | R Từ chối lịch sự | H Tủ chớp | Tab Quy tắc',
+    open24Hours: 'MỞ CỬA 24H · CHI NHÁNH #04',
   },
   settings: {
     title: 'Cài Đặt',
@@ -43,7 +43,7 @@ export const vi: LocaleDict = {
   },
   mobileOverlay: {
     rotateTitle: 'Xoay Ngang Thiết Bị',
-    rotateDesc: 'THE NEW WORLD MART chơi tốt nhất ở chế độ màn hình ngang. Hãy xoay thiết bị để bắt đầu ca làm.',
+    rotateDesc: 'PENGUIN MART · 企鹅便利店 chơi tốt nhất ở chế độ màn hình ngang. Hãy xoay thiết bị để bắt đầu ca làm.',
   },
   hud: {
     interact: 'Tương Tác',
@@ -113,7 +113,7 @@ export const vi: LocaleDict = {
     },
   },
   speakers: {
-    player: 'Bạn',
+    player: 'Lin Mo',
     mrVale: 'Ông Vale (Điện Thoại)',
     storeManager: 'Quản Lý Cửa Hàng',
     system: 'Thông Báo Cửa Hàng',
@@ -129,17 +129,17 @@ export const vi: LocaleDict = {
   },
   opening: {
     timestamp: '23:48',
-    storeName: 'THE NEW WORLD MART',
-    innerVoice: 'Sáu tiếng. Chỉ vậy thôi. Qua hết ca làm, nhận tiền công, rồi về nhà.',
-    valeCall1: 'Cậu đến sớm đấy. Tốt. Sổ quy định nằm ngay cạnh máy tính tiền. Đọc kỹ trước khi phục vụ bất kỳ ai.',
+    storeName: 'PENGUIN MART · CHI NHÁNH #04',
+    innerVoice: 'Đêm bão tại Chi Nhánh #04. Mười ba nhân viên trước tôi đều đã mất tích. Trụ đến 06:00 sáng, lấy lương gấp đôi rồi biến khỏi đây mãi mãi.',
+    valeCall1: 'Nhân viên #14, Lin Mo phải không? Cậu đến sớm đấy. Tốt. Nhân viên #13 để lại năm quy tắc sinh tồn ngay cạnh quầy. Đọc kỹ từng chữ trước khi phục vụ ai.',
     playerReply1: 'Thường không có buổi hướng dẫn công việc sao?',
-    valeCall2: 'Trước đây có. Chúng tôi đã ngừng làm việc đó rồi.',
-    afterReadingRulebook: 'Chào mọi khách hàng. Không trả lời khi bị gọi cả họ tên. Không rời quầy thu ngân. Chừng này quy định cho một cửa hàng tiện lợi sao?',
-    phoneAutoMessage: 'Các quy định không phải lời khuyên. Nếu khách nói quy định đã đổi, hãy kiểm tra máy chủ quản lý. Nếu màn hình trống, quy định không hề thay đổi.',
+    valeCall2: 'Trước đây có. Chúng tôi đã ngừng từ ngày nhân viên #13 biến mất.',
+    afterReadingRulebook: 'CCTV đêm không thấy nhưng trả tiền thật: giữ bình tĩnh. Tiền lá gân máu: cấm chạm. Gọi cả họ tên: trốn tủ và nín thở. Đây không phải cửa hàng tiện lợi bình thường.',
+    phoneAutoMessage: 'Các quy định không phải lời khuyên. Sau 02:00 nếu có chữ đỏ rỉ ra trên tờ quy tắc, hãy soi đèn UV và kiểm tra máy chủ quản lý.',
     playerReply2: 'Còn nếu có chuyện gì xảy ra thì sao?',
-    valeCall3: 'Cứ làm việc của cậu. Cửa hàng sẽ lo phần còn lại.',
+    valeCall3: 'Giữ vững tâm lý và làm theo quy tắc. Cửa hàng sẽ lo phần còn lại.',
     objectives: {
-      clockIn: 'Chấm công vào ca tại quầy thu ngân',
+      clockIn: 'Chấm công tại máy chấm công treo tường màu xanh cạnh quầy [E]',
       readRulebook: 'Đọc sổ quy định in sẵn cạnh máy tính tiền',
       powerOnRegister: 'Bật máy tính tiền và máy quét mã vạch',
       scanPracticeItem: 'Nhặt và quét món hàng thử trên quầy',
@@ -147,10 +147,10 @@ export const vi: LocaleDict = {
     },
   },
   rulebookUi: {
-    title: 'SỔ QUY ĐỊNH THU NGÂN CA ĐÊM',
-    subtitle: 'THE NEW WORLD MART · QUY TRÌNH IN CHÍNH THỨC',
-    verifiedStamp: 'ĐÃ XÁC THỰC BỞI MÁY QUẢN LÝ · KÝ HIỆU: NWM-0419-V',
-    corruptedBanner: 'CẢNH BÁO: VĂN BẢN BỊ NHIỄU DO CHỈ THỊ GIẢ. XÁC MINH VÀ IN LẠI TẠI MÁY QUẢN LÝ.',
+    title: 'PENGUIN MART · SỔ QUY TẮC SINH TỒN',
+    subtitle: 'PENGUIN MART CHI NHÁNH #04 · GHI CHÉP NHÂN VIÊN #13',
+    verifiedStamp: 'ĐÃ XÁC THỰC BỞI MÁY QUẢN LÝ · KÝ HIỆU: PGM-0419-V',
+    corruptedBanner: 'CẢNH BÁO: VĂN BẢN BỊ NHIỄU DO CHỈ THỊ GIẢ. SOI ĐÈN UV HOẶC XÁC MINH TẠI MÁY QUẢN LÝ.',
     closeHint: 'Nhấn Tab hoặc Esc để đóng',
   },
   rules: {
@@ -369,7 +369,7 @@ export const vi: LocaleDict = {
       role: 'Nhân Viên Giả Mạo',
       description: 'Cùng đồng phục, cùng thẻ tên, cùng gương mặt của chính bạn. Đôi mắt không bao giờ chớp.',
       greetings: [
-        'Chào mừng tới The New World Mart. Tôi có thể giúp gì cho quý khách?',
+        'Chào mừng tới Penguin Mart. Tôi có thể giúp gì cho quý khách?',
       ],
       requestLines: [
         'Bạn bỏ trống quầy thu ngân rồi. Giờ tôi sẽ trực thay ca của bạn.',
@@ -498,7 +498,7 @@ export const vi: LocaleDict = {
   },
   deliveryManifest: {
     header: 'BẢNG KÊ GIAO HÀNG ĐÊM',
-    subtitle: 'THE NEW WORLD MART · NHẬT KÝ NHẬN HÀNG 02:15',
+    subtitle: 'PENGUIN MART CHI NHÁNH #04 · NHẬT KÝ NHẬN HÀNG 02:15',
     listedHeader: 'MẶT HÀNG HỢP LỆ TRÊN BẢNG KÊ',
     listedItems: [
       'Thùng 01: Nước Suối Đóng Chai (24 chai) · SKU-104',
@@ -515,9 +515,9 @@ export const vi: LocaleDict = {
     statusVerbal: 'GHI NHẬN GHI ĐÈ CHƯA XÁC THỰC. SỔ QUY ĐỊNH ĐÃ BỊ XÂM PHẠM.',
   },
   managerTerminal: {
-    header: 'MÁY CHỦ QUẢN LÝ · NWM-OS v2.4',
+    header: 'MÁY CHỦ QUẢN LÝ · PGM-OS v2.4',
     signatureLabel: 'MÃ CHỮ KÝ CHÍNH THỨC',
-    signatureCode: 'NWM-0419-VALE',
+    signatureCode: 'PGM-0419-VALE',
     timestampLabel: 'CẬP NHẬT XÁC THỰC GẦN NHẤT: 23:45 (ĐÃ KÝ)',
     verifyRulesBtn: 'Xác Minh Toàn Vẹn Sổ Quy Định',
     reprintRulebookBtn: 'In Lại Trang Quy Định Gốc',
@@ -653,7 +653,7 @@ export const vi: LocaleDict = {
       title: 'BÊN NGOÀI',
       tagline: 'Bạn đã thoát khỏi ca đêm, nhưng cửa hàng vẫn giữ một bản sao.',
       paragraphs: [
-        'Cánh cửa kính trượt rung bật mở vừa đủ để bạn lách mình vào cơn mưa lạnh. Phía sau, bảng đèn neon THE NEW WORLD MART đồng loạt tắt lịm.',
+        'Cánh cửa kính trượt rung bật mở vừa đủ để bạn lách mình vào cơn mưa lạnh. Phía sau, bảng đèn neon PENGUIN MART đồng loạt tắt lịm.',
         'Bạn đi hết nửa dãy phố mà không ngoái đầu lại. Đôi tay vẫn run lên vì ánh đèn huỳnh quang và nhịp chạy của máy in hóa đơn.',
         'Khi thò tay vào túi áo tìm chìa khóa, ngón tay bạn chạm phải một miếng nhựa cứng. Đó là chiếc thẻ nhân viên thứ hai, vẫn còn ấm từ máy in, ghi đầy đủ họ tên bạn và lịch ca đêm ngày mai.',
       ],
@@ -666,7 +666,7 @@ export const vi: LocaleDict = {
       paragraphs: [
         'Chiếc thẻ bị bẻ đôi rơi lạch cạch xuống băng chuyền khi máy chủ nhả ra hồ sơ nhân viên gốc, đóng dấu thời gian nhiều năm trước khi bạn nộp đơn. Quản Lý Cửa Hàng đông cứng giữa chừng câu nói, gương mặt in của nó nhòe thành nhiễu sóng.',
         'Chốt khóa phong tỏa rút lại bằng một tiếng động kim loại nặng nề. Bạn bước ra bầu không khí đêm trong lành trong khi Ông Wattan lặng lẽ quan sát từ dưới mái hiên bên kia đường.',
-        'Bên trong góc an ninh vắng lặng, cả bốn màn hình CCTV chớp một lần rồi hiện lên hình ảnh rõ nét không còn độ trễ. Lần đầu tiên sau nhiều năm, THE NEW WORLD MART hoàn toàn trống rỗng.',
+        'Bên trong góc an ninh vắng lặng, cả bốn màn hình CCTV chớp một lần rồi hiện lên hình ảnh rõ nét không còn độ trễ. Lần đầu tiên sau nhiều năm, PENGUIN MART Chi Nhánh #04 hoàn toàn trống rỗng.',
       ],
     },
     endingC: {
@@ -752,7 +752,7 @@ export const vi: LocaleDict = {
       shoppingBasket: 'Giỏ Mua Sắm',
     },
     guide: {
-      header: 'CẨM NANG CA ĐÊM · QUY TRÌNH KOPDES',
+      header: 'CẨM NANG CA ĐÊM · PENGUIN MART #04',
       serveSteps: [
         '1. Nhặt từng món hàng từ giỏ của khách đặt trên quầy thu ngân.',
         '2. Quét mã vạch kêu bíp rồi bỏ gọn vào Túi Ni-lông bên cạnh.',
@@ -804,7 +804,7 @@ export const vi: LocaleDict = {
       },
       nameCaller: {
         name: 'Khách Khoác Áo Choàng',
-        line: 'Đêm nay ngoài trời mưa gió dữ quá nhỉ, Alex Mercer. Tính giúp tôi một hộp trà xanh thôi nhé.',
+        line: 'Đêm nay ngoài trời mưa gió dữ quá nhỉ, Lin Mo. Tính giúp tôi một hộp trà xanh thôi nhé.',
       },
       shroudCustomer: {
         name: 'Hai Mẹ Con',
@@ -817,7 +817,7 @@ export const vi: LocaleDict = {
     },
     gallery: {
       title: 'BỘ SƯU TẬP KẾT THÚC',
-      subtitle: 'Hồ sơ các số phận đã mở khóa qua những ca trực đêm tại THE NEW WORLD MART',
+      subtitle: 'Hồ sơ các số phận đã mở khóa qua những ca trực đêm tại PENGUIN MART Chi Nhánh #04',
       unlockedCount: 'Đã mở khóa: {done}/10',
       lockedTitle: 'HỒ SƠ ĐANG KHÓA',
     },
@@ -843,7 +843,7 @@ export const vi: LocaleDict = {
         paragraphs: [
           'Với bảng trực sạch bóng không một lần cảnh cáo cùng tờ hồ sơ gốc năm 2019 vừa in nóng hổi, bạn bẻ gãy chiếc thẻ nhân viên giả ngay trước mặt Quản Lý Cửa Hàng.',
           'Nụ cười cứng đờ của nó tan vụn thành nhiễu trắng. Mọi khung hình CCTV bị trễ lập tức khớp lại thời gian thực khi toàn bộ chốt khóa phong tỏa rút mở.',
-          'Bạn bước ra ánh bình minh yên tĩnh trong khi Ông Wattan khẽ nghiêng ô chào từ bên kia đường. Lần đầu tiên sau nhiều năm, THE NEW WORLD MART thực sự trống rỗng.',
+          'Bạn bước ra ánh bình minh yên tĩnh trong khi Ông Wattan khẽ nghiêng ô chào từ bên kia đường. Lần đầu tiên sau nhiều năm, PENGUIN MART Chi Nhánh #04 thực sự trống rỗng.',
         ],
       },
       E03: {
@@ -939,9 +939,108 @@ export const vi: LocaleDict = {
         paragraphs: [
           'Không một chiếc lá ướt nào lọt vào ngăn kéo tiền, không một vị khách thật nào bị đuổi oan, và toàn bộ các kệ hàng đều đầy ắp ngay ngắn khi đồng hồ điểm 06:00 sáng.',
           'Ngay cả Quản Lý Cửa Hàng cũng phải khựng lại cách quầy hai bước, bất lực trước biên bản kiểm tra hoàn hảo cùng khoản tiền thưởng độc hại tối đa của bạn.',
-          'Bạn bước ra ánh nắng bình minh với trọn vẹn tiền lương, tiền thưởng và dấu đóng Thanh Tra Hạng S trên thẻ. Đêm nay, chính THE NEW WORLD MART mới phải dè chừng người thu ngân của nó.',
+          'Bạn bước ra ánh nắng bình minh với trọn vẹn tiền lương, tiền thưởng và dấu đóng Thanh Tra Hạng S trên thẻ. Đêm nay, chính PENGUIN MART mới phải dè chừng người thu ngân của nó.',
         ],
       },
+    },
+  },
+  v4: {
+    brandName: 'PENGUIN MART · 企鹅便利店',
+    branchTag: 'MỞ CỬA 24H · CHI NHÁNH #04',
+    fullscreenBtn: 'Toàn Màn Hình [F11]',
+    exitFullscreenBtn: 'Thoát Toàn Màn Hình',
+    pointerLockHint: 'Nhấp màn hình để khóa góc nhìn · Nhấn Esc để thả chuột bấm nút',
+    skipIntroBtn: 'Bỏ Qua Mở Đầu >>',
+    introSubtitles: [
+      'Đêm bão lúc 00:00. Bạn là Nhân viên #14, Lin Mo, một mình nhận ca tại Penguin Mart Chi Nhánh #04.',
+      'Suốt nửa năm qua, mười ba nhân viên ca đêm đã biến mất tại cửa hàng này trước khi trời sáng.',
+      'Nhân viên #13 để lại năm quy tắc sinh tồn và một cây bút đèn UV dưới quầy. Hãy cúi mặt và chỉ tin vào tia UV.',
+    ],
+    uvLightBtn: 'Đèn Bút UV [V]',
+    uvLightOn: 'Đèn UV ĐANG BẬT [V]',
+    politeRefusalBtn: 'Từ Chối Lịch Sự [R]',
+    politeExcuseLine: 'Xin lỗi, hệ thống thu ngân đang bảo trì nên tạm thời chưa hỗ trợ giao dịch này.',
+    hideCabinetBtn: 'Trốn Vào Tủ Chớp [H]',
+    exitCabinetBtn: 'Ra Khỏi Tủ [H]',
+    holdBreathHint: 'Giữ [Space] để nín thở. Đừng phát ra tiếng động!',
+    breathHolding: 'Đang nín thở...',
+    composureLabel: 'BÌNH TĨNH',
+    composureWarning: 'Nhịp tim mất kiểm soát! Cúi mặt xuống và giữ vững hơi thở!',
+    nvStayCalmServed: 'Không hiện hình trên CCTV đêm nhưng trả tiền thật. Bạn giữ bình tĩnh phục vụ (+$25).',
+    nvRefusedStrike: 'Vi phạm! Tuyệt đối không từ chối [R] vị khách tàng hình trên NV nhưng trả tiền thật! +1 CẢNH CÁO',
+    politeRefusalSuccess: 'Bạn viện cớ bảo trì hệ thống thật lịch sự. Dị thể lặng lẽ rút vào màn mưa (+$20 Thưởng).',
+    politeRefusalWrongHuman: 'Đó là khách hàng người thật! Từ chối vô cớ: +1 CẢNH CÁO',
+    redGuestHideSaved: 'Bóng đỏ lướt qua khe cửa chớp... Nín thở đã cứu mạng bạn!',
+    uvCashReal: 'Kiểm Tra UV Đạt: Hình chìm Chim Cánh Cụt xanh lam rõ nét. Tiền thật.',
+    uvCashFake: 'CẢNH BÁO UV: Lộ vân lá gân máu đỏ sẫm! KHÔNG chạm vào, nhấn [R] từ chối lịch sự ngay!',
+    fakeRule6Text: 'QUY TẮC 06: Nếu ai đó gọi cả họ tên bạn dưới ánh đèn đỏ, hãy mỉm cười, quay lại và đáp lời thật to.',
+    fakeRule6UvHint: '[GHI CHÚ #13] GIẢ MẠO! Nhiễu sóng đã chèn bẫy này. Nhấp ngay để gạch bỏ!',
+    fakeRule6Crossed: 'Đã gạch bỏ Quy tắc 06 chữ đỏ giả mạo. Tờ quy tắc đã khôi phục.',
+    pinboardTitle: 'NHÂN VIÊN #13 · 5 QUY TẮC SINH TỒN',
+    pinboardToggle: 'Ẩn / Hiện Bảng',
+    pinboardRules: [
+      {
+        icon: '📷',
+        short: 'CCTV NV Trống + Tiền Thật: Phục Vụ Bình Tĩnh',
+        detail: 'Không thấy trên CCTV đêm nhưng trả tiền thật: cúi mắt và tính tiền bình tĩnh (+$25). Tuyệt đối không từ chối ([R])!',
+        color: '#58ff8a',
+      },
+      {
+        icon: '🔦',
+        short: 'Soi Tiền UV: Cánh Cụt Xanh Thật, Lá Máu Bị Nguyền',
+        detail: 'Nhấn [V] soi Đèn UV lên khay tiền. Hình chìm Cánh Cụt xanh = Tiền thật. Lá gân máu đỏ = Bị nguyền! Không được chạm!',
+        color: '#c084fc',
+      },
+      {
+        icon: '🙇',
+        short: 'Từ Chối Lịch Sự: Viện Cớ Bảo Trì Hệ Thống',
+        detail: 'Gặp tiền lá, món thứ 2 không mã vạch hoặc bản sao mặc đồng phục: nhấn [R] lịch sự báo Bảo Trì Hệ Thống. Cấm tranh cãi!',
+        color: '#f2cf46',
+      },
+      {
+        icon: '🚪',
+        short: 'Gọi Tên / Đột Nhập 03:00: Trốn Tủ & Nín Thở',
+        detail: 'Nếu khách gọi cả họ tên (Lin Mo) dưới đèn đỏ hoặc lúc 03:00 đột nhập: nhấn [H] chui vào Tủ Chớp và giữ [Space]!',
+        color: '#ff6b6b',
+      },
+      {
+        icon: '⚠',
+        short: 'Cảnh Giác Quy Tắc Giả: Soi UV Lật Tẩy Quy Tắc #6',
+        detail: 'Sau 02:00, nhiễu sóng có thể chèn Quy tắc #6 màu đỏ. Soi [V] Đèn UV để hiện cảnh báo của #13 rồi nhấp để gạch bỏ!',
+        color: '#6ce6f2',
+      },
+    ],
+    ruleCards: [
+      {
+        title: 'QUY TẮC 01 · CCTV Đêm & Không Nhìn Thẳng Mặt',
+        caption: 'Màn hình NV trống không nhưng khay có tiền thật: giữ mắt nhìn xuống và thanh toán bình tĩnh.',
+      },
+      {
+        title: 'QUY TẮC 02 · Đèn Bút UV Kiểm Tra Tiền [V]',
+        caption: 'Soi UV trước khi chạm vào tiền: Cánh Cụt xanh lam an toàn, lá gân máu đỏ bị nguyền rủa.',
+      },
+      {
+        title: 'QUY TẮC 03 · Từ Chối Lịch Sự: Bảo Trì Hệ Thống [R]',
+        caption: '"Xin lỗi, hệ thống thu ngân đang bảo trì." Giữ thái độ lịch sự để dị thể không thể bước qua quầy.',
+      },
+      {
+        title: 'QUY TẮC 04 · Tủ Chớp Dưới Quầy [H] + [Space]',
+        caption: 'Đèn đỏ nhấp nháy hoặc bị gọi đủ họ tên: chui ngay vào tủ chớp và nín thở đến khi bước chân đi xa.',
+      },
+    ],
+    tutorialSteps: {
+      step1Clock: 'Chấm công tại máy chấm công treo tường màu xanh cạnh quầy [E]',
+      step2PinRules: 'Xem năm quy tắc sinh tồn và thẻ minh họa của Nhân viên #13',
+      step3PosBread: 'Nhặt món hàng thử trên quầy và quét mã qua máy POS',
+      step4CctvUv: 'Kiểm tra màn hình CCTV nhìn đêm tại quầy và thử [V] Đèn Bút UV',
+      step5HideCabinet: 'Ghi nhớ vị trí Tủ Chớp dưới quầy ([H] để trốn, giữ [Space] để nín thở)',
+    },
+    waypoints: {
+      timeClock: 'Máy Chấm Công Xanh [E]',
+      ruleSheet: 'Quy Tắc Sinh Tồn #13',
+      posRegister: 'Quầy POS & Máy Quét',
+      cctvMonitor: 'Màn Hình CCTV (NV)',
+      hideCabinet: 'Tủ Chớp Dưới Quầy [H]',
     },
   },
 };

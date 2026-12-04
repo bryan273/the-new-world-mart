@@ -2,13 +2,13 @@ import type { LocaleDict } from './types';
 
 export const id: LocaleDict = {
   titleScreen: {
-    title: 'THE NEW WORLD MART',
-    subtitle: 'Shift Malam: 00:00 hingga 06:00. Patuhi aturan tercetak.',
+    title: 'PENGUIN MART · 企鹅便利店',
+    subtitle: 'Shift Tengah Malam: 00:00 hingga 06:00. Patuhi aturan dan percayai sinar UV.',
     play: 'Mulai Shift Malam',
     continueShift: 'Lanjutkan Shift',
     settings: 'Pengaturan',
-    controlsHint: 'WASD Gerak | Mouse / Geser Lihat | E Interaksi | Tab Buku Aturan | Shift Lari',
-    open24Hours: 'THE NEW WORLD MART · BUKA 24 JAM',
+    controlsHint: 'WASD Gerak | Mouse Lihat | E Interaksi | V Senter UV | R Tolak Sopan | H Lemari Kisi | Tab Aturan',
+    open24Hours: 'BUKA 24 JAM · CABANG #04',
   },
   settings: {
     title: 'Pengaturan',
@@ -43,7 +43,7 @@ export const id: LocaleDict = {
   },
   mobileOverlay: {
     rotateTitle: 'Putar Perangkat Anda',
-    rotateDesc: 'THE NEW WORLD MART paling nyaman dimainkan dalam mode lanskap. Miringkan layar untuk memulai shift.',
+    rotateDesc: 'PENGUIN MART · 企鹅便利店 paling nyaman dimainkan dalam mode lanskap. Miringkan layar untuk memulai shift.',
   },
   hud: {
     interact: 'Interaksi',
@@ -113,7 +113,7 @@ export const id: LocaleDict = {
     },
   },
   speakers: {
-    player: 'Anda',
+    player: 'Lin Mo',
     mrVale: 'Pak Vale (Telepon)',
     storeManager: 'Manajer Toko',
     system: 'Pemberitahuan Toko',
@@ -129,17 +129,17 @@ export const id: LocaleDict = {
   },
   opening: {
     timestamp: '23:48',
-    storeName: 'THE NEW WORLD MART',
-    innerVoice: 'Enam jam. Itu saja. Lewati shift ini, ambil bayarannya, lalu pulang.',
-    valeCall1: 'Kau datang lebih awal. Bagus. Buku aturan ada di samping mesin kasir. Baca sebelum melayani siapa pun.',
+    storeName: 'PENGUIN MART · CABANG #04',
+    innerVoice: 'Badai tengah malam di Cabang #04. Tiga belas kasir menghilang sebelumku. Bertahan sampai jam 06:00, ambil bayaran ganda, lalu pergi jauh-jauh.',
+    valeCall1: 'Kasir #14, Lin Mo? Kau datang lebih awal. Bagus. Kasir #13 meninggalkan lima aturan bertahan hidup di samping kasir. Baca setiap kata sebelum melayani siapa pun.',
     playerReply1: 'Biasanya tidak ada sesi pelatihan dulu?',
-    valeCall2: 'Dulu ada. Kami sudah berhenti melakukannya.',
-    afterReadingRulebook: 'Sapa semua pelanggan. Jangan menjawab panggilan nama lengkap. Jangan meninggalkan kasir. Aturan sebanyak ini untuk minimarket biasa?',
-    phoneAutoMessage: 'Aturan ini bukan sekadar saran. Jika pelanggan bilang ada aturan yang berubah, periksa terminal manajer. Jika terminal kosong, aturan tidak berubah.',
+    valeCall2: 'Dulu ada. Kami berhenti melakukannya sejak Kasir #13 menghilang.',
+    afterReadingRulebook: 'Tak terlihat di CCTV NV tapi bayar uang asli: tetap tenang. Uang daun urat darah: jangan sentuh. Dipanggil nama lengkap: sembunyi dan tahan napas. Ini bukan minimarket biasa.',
+    phoneAutoMessage: 'Aturan ini bukan sekadar saran. Jika muncul teks merah setelah 02:00, sorot dengan senter UV dan cek terminal manajer.',
     playerReply2: 'Lalu kalau terjadi sesuatu?',
-    valeCall3: 'Kerjakan tugasmu. Toko ini yang akan mengurus sisanya.',
+    valeCall3: 'Jaga ketenanganmu dan patuhi aturan. Toko ini yang akan mengurus sisanya.',
     objectives: {
-      clockIn: 'Lakukan absen masuk di mesin kasir',
+      clockIn: 'Absen masuk di mesin absensi dinding hijau sebelah kasir [E]',
       readRulebook: 'Baca buku aturan tercetak di samping kasir',
       powerOnRegister: 'Nyalakan mesin kasir dan pemindai barcode',
       scanPracticeItem: 'Ambil dan pindai barang latihan di meja kasir',
@@ -147,10 +147,10 @@ export const id: LocaleDict = {
     },
   },
   rulebookUi: {
-    title: 'BUKU ATURAN KASIR MALAM',
-    subtitle: 'THE NEW WORLD MART · PROSEDUR RESMI TERCETAK',
-    verifiedStamp: 'TERVERIFIKASI TERMINAL MANAJER · TTD: NWM-0419-V',
-    corruptedBanner: 'PERINGATAN: TEKS RUSAK AKIBAT INSTRUKSI PALSU. VERIFIKASI DAN CETAK ULANG DI TERMINAL MANAJER.',
+    title: 'PENGUIN MART · ATURAN BERTAHAN HIDUP',
+    subtitle: 'PENGUIN MART CABANG #04 · CATATAN KASIR #13',
+    verifiedStamp: 'TERVERIFIKASI TERMINAL MANAJER · TTD: PGM-0419-V',
+    corruptedBanner: 'PERINGATAN: TEKS RUSAK AKIBAT INSTRUKSI PALSU. SOROT DENGAN UV ATAU VERIFIKASI DI TERMINAL MANAJER.',
     closeHint: 'Tekan Tab atau Esc untuk menutup',
   },
   rules: {
@@ -369,7 +369,7 @@ export const id: LocaleDict = {
       role: 'Pegawai Palsu',
       description: 'Seragam sama, tanda pengenal sama, wajahmu sendiri. Matanya tidak pernah berkedip.',
       greetings: [
-        'Selamat datang di The New World Mart. Ada yang bisa saya bantu?',
+        'Selamat datang di Penguin Mart. Ada yang bisa saya bantu?',
       ],
       requestLines: [
         'Kau meninggalkan mesin kasir tanpa penjagaan. Sekarang aku yang menggantikan shiftmu.',
@@ -498,7 +498,7 @@ export const id: LocaleDict = {
   },
   deliveryManifest: {
     header: 'MANIFES PENGIRIMAN MALAM',
-    subtitle: 'THE NEW WORLD MART · LOG PENERIMAAN 02:15',
+    subtitle: 'PENGUIN MART CABANG #04 · LOG PENERIMAAN 02:15',
     listedHeader: 'BARANG TERDAFTAR DI MANIFES',
     listedItems: [
       'Peti 01: Air Mineral Botol (24 buah) · SKU-104',
@@ -515,9 +515,9 @@ export const id: LocaleDict = {
     statusVerbal: 'PERUBAHAN TAK TERVERIFIKASI TERCATAT. INTEGRITAS BUKU ATURAN RUSAK.',
   },
   managerTerminal: {
-    header: 'TERMINAL MANAJER · NWM-OS v2.4',
+    header: 'TERMINAL MANAJER · PGM-OS v2.4',
     signatureLabel: 'KODE TANDA TANGAN RESMI',
-    signatureCode: 'NWM-0419-VALE',
+    signatureCode: 'PGM-0419-VALE',
     timestampLabel: 'PEMBARUAN TERVERIFIKASI TERAKHIR: 23:45 (BERTANDA TANGAN)',
     verifyRulesBtn: 'Verifikasi Integritas Buku Aturan',
     reprintRulebookBtn: 'Cetak Ulang Halaman Aturan Asli',
@@ -653,7 +653,7 @@ export const id: LocaleDict = {
       title: 'DI LUAR',
       tagline: 'Kau lolos dari shift malam, tetapi toko menyimpan salinanmu.',
       paragraphs: [
-        'Pintu kaca geser bergetar terbuka cukup lebar agar kau bisa menyelinap ke tengah hujan dingin. Di belakangmu, papan neon THE NEW WORLD MART padam seketika.',
+        'Pintu kaca geser bergetar terbuka cukup lebar agar kau bisa menyelinap ke tengah hujan dingin. Di belakangmu, papan neon PENGUIN MART padam seketika.',
         'Kau berjalan setengah blok tanpa menoleh ke belakang. Tanganmu masih gemetar oleh silau neon dan irama printer struk.',
         'Saat merogoh saku jaket mencari kunci, jarimu menyentuh plastik keras. Itu tanda pengenal pegawai kedua, masih hangat dari mesin cetak, bertuliskan nama lengkapmu dan jadwal shift besok malam.',
       ],
@@ -666,7 +666,7 @@ export const id: LocaleDict = {
       paragraphs: [
         'Tanda pengenal yang patah terjatuh ke meja kasir saat terminal mencetak arsip staf asli bertanggal bertahun-tahun sebelum kau melamar. Manajer Toko membeku di tengah kalimat, wajah cetaknya buyar menjadi statis.',
         'Kunci pengaman terbuka dengan dentuman logam berat. Kau melangkah ke udara malam yang bersih sementara Pak Wattan mengawasi tenang dari bawah kanopi seberang jalan.',
-        'Di dalam sudut keamanan yang kosong, keempat monitor CCTV berkedip sekali lalu menampilkan siaran jernih tanpa jeda. Untuk pertama kalinya dalam bertahun-tahun, THE NEW WORLD MART benar-benar kosong.',
+        'Di dalam sudut keamanan yang kosong, keempat monitor CCTV berkedip sekali lalu menampilkan siaran jernih tanpa jeda. Untuk pertama kalinya dalam bertahun-tahun, PENGUIN MART Cabang #04 benar-benar kosong.',
       ],
     },
     endingC: {
@@ -752,7 +752,7 @@ export const id: LocaleDict = {
       shoppingBasket: 'Keranjang Belanja',
     },
     guide: {
-      header: 'PANDUAN CEPAT SHIFT · PROTOKOL KOPDES',
+      header: 'PANDUAN CEPAT SHIFT · PENGUIN MART #04',
       serveSteps: [
         '1. Ambil satu per satu barang dari keranjang pembeli di meja kasir.',
         '2. Pindai di Barcode Scanner hingga bunyi bip, lalu masukkan ke Kantong Plastik.',
@@ -804,7 +804,7 @@ export const id: LocaleDict = {
       },
       nameCaller: {
         name: 'Pelanggan Mantel Merah',
-        line: 'Badai di luar malam ini deras sekali ya, Alex Mercer. Tolong satu kotak teh hijau saja.',
+        line: 'Badai di luar malam ini deras sekali ya, Lin Mo. Tolong satu kotak teh hijau saja.',
       },
       shroudCustomer: {
         name: 'Ibu dan Anak',
@@ -817,7 +817,7 @@ export const id: LocaleDict = {
     },
     gallery: {
       title: 'GALERI KOLEKSI ENDING',
-      subtitle: 'Catatan seluruh nasib akhir shift malam di THE NEW WORLD MART',
+      subtitle: 'Catatan seluruh nasib akhir shift malam di PENGUIN MART Cabang #04',
       unlockedCount: 'Terbuka: {done}/10',
       lockedTitle: 'ARSIP TERKUNCI',
     },
@@ -843,7 +843,7 @@ export const id: LocaleDict = {
         paragraphs: [
           'Tanpa satu pun strike dan berbekal cetakan arsip staf asli tahun 2019 di tangan, kau mematahkan kartu pegawai duplikat tepat di hadapan Manajer Toko.',
           'Senyum kakunya buyar menjadi bintik statis putih. Seluruh tayangan CCTV yang tertunda serentak kembali normal sementara kunci pengaman toko terbuka.',
-          'Kau melangkah keluar menyambut fajar tenang sementara Pak Wattan mengangguk dari seberang jalan. Untuk pertama kalinya setelah bertahun-tahun, THE NEW WORLD MART benar-benar kosong.',
+          'Kau melangkah keluar menyambut fajar tenang sementara Pak Wattan mengangguk dari seberang jalan. Untuk pertama kalinya setelah bertahun-tahun, PENGUIN MART Cabang #04 benar-benar kosong.',
         ],
       },
       E03: {
@@ -939,9 +939,108 @@ export const id: LocaleDict = {
         paragraphs: [
           'Tak selembar pun uang daun lolos ke laci kasir, tak seorang pun manusia biasa salah diusir, dan seluruh rak gondola berdiri penuh rapi tepat saat jam menyentuh 06:00 pagi.',
           'Bahkan Manajer Toko terdiam dua langkah dari meja kasir, gagal menemukan satu pun celah pelanggaran di catatan inspeksi dan bonus bahaya milikmu.',
-          'Kau melangkah menyambut cahaya pagi membawa gaji penuh, uang lembur bonus, dan cap Inspektur S-Rank di kartumu. Malam ini, justru THE NEW WORLD MART yang segan pada kasirnya.',
+          'Kau melangkah menyambut cahaya pagi membawa gaji penuh, uang lembur bonus, dan cap Inspektur S-Rank di kartumu. Malam ini, justru PENGUIN MART yang segan pada kasirnya.',
         ],
       },
+    },
+  },
+  v4: {
+    brandName: 'PENGUIN MART · 企鹅便利店',
+    branchTag: 'BUKA 24 JAM · CABANG #04',
+    fullscreenBtn: 'Layar Penuh [F11]',
+    exitFullscreenBtn: 'Keluar Layar Penuh',
+    pointerLockHint: 'Klik layar untuk mengunci kamera · Tekan Esc untuk melepas kursor',
+    skipIntroBtn: 'Lewati Intro >>',
+    introSubtitles: [
+      'Badai tengah malam, 00:00. Kau adalah Kasir #14, Lin Mo, menjaga Penguin Mart Cabang #04 sendirian.',
+      'Dalam enam bulan terakhir, tiga belas kasir malam menghilang di toko ini sebelum fajar.',
+      'Kasir #13 meninggalkan lima aturan bertahan hidup dan senter pena UV di bawah meja kasir. Tundukkan pandangan dan percayai sinar UV.',
+    ],
+    uvLightBtn: 'Senter UV [V]',
+    uvLightOn: 'Senter UV AKTIF [V]',
+    politeRefusalBtn: 'Tolak Sopan [R]',
+    politeExcuseLine: 'Maaf, sistem kasir sedang dalam perawatan dan belum bisa memproses transaksi ini.',
+    hideCabinetBtn: 'Masuk Lemari Kisi [H]',
+    exitCabinetBtn: 'Keluar Lemari [H]',
+    holdBreathHint: 'Tahan [Space] untuk menahan napas. Jangan bersuara!',
+    breathHolding: 'Menahan napas...',
+    composureLabel: 'KETENANGAN',
+    composureWarning: 'Detak jantung tak terkendali! Tundukkan pandangan dan tenangkan napasmu!',
+    nvStayCalmServed: 'Tak terlihat di CCTV NV, tapi membayar uang asli. Kau tetap tenang dan melayaninya (+$25).',
+    nvRefusedStrike: 'Pelanggaran! Jangan pernah menolak [R] tamu tak terlihat di NV yang membayar uang asli! +1 TEGURAN',
+    politeRefusalSuccess: 'Kau beralasan sistem sedang dirawat dengan sopan. Anomali mundur ke dalam hujan (+$20 Bonus).',
+    politeRefusalWrongHuman: 'Itu pelanggan manusia sungguhan! Penolakan tanpa alasan: +1 TEGURAN',
+    redGuestHideSaved: 'Bayangan merah melintas di balik kisi lemari... Menahan napas menyelamatkanmu!',
+    uvCashReal: 'Cek UV Lolos: Tanda air Penguin biru-cyan terlihat jelas. Uang asli.',
+    uvCashFake: 'PERINGATAN UV: Pola daun berurat darah merah menyala! JANGAN disentuh, tekan [R] untuk menolak sopan!',
+    fakeRule6Text: 'ATURAN 06: Jika seseorang memanggil nama lengkapmu di bawah lampu merah, tersenyumlah, menoleh, dan jawab dengan lantang.',
+    fakeRule6UvHint: '[CATATAN KASIR #13] PALSU! Gangguan statis menyisipkan jebakan ini. Klik sekarang untuk mencoretnya!',
+    fakeRule6Crossed: 'Aturan 06 palsu berwarna merah telah dicoret. Lembar aturan kembali normal.',
+    pinboardTitle: 'KASIR #13 · 5 ATURAN BERTAHAN HIDUP',
+    pinboardToggle: 'Buka / Tutup Papan',
+    pinboardRules: [
+      {
+        icon: '📷',
+        short: 'CCTV NV Kosong + Uang Asli: Layani Tenang',
+        detail: 'Tak terlihat di CCTV Night Vision tapi membayar uang asli: tundukkan pandangan dan layani dengan tenang (+$25). Jangan ditolak ([R])!',
+        color: '#58ff8a',
+      },
+      {
+        icon: '🔦',
+        short: 'Cek Uang UV: Penguin Cyan Asli, Daun Darah Terkutuk',
+        detail: 'Tekan [V] Senter UV ke baki uang. Tanda air Penguin cyan = Asli. Daun berurat darah merah = Terkutuk! Jangan sentuh!',
+        color: '#c084fc',
+      },
+      {
+        icon: '🙇',
+        short: 'Penolakan Sopan: Alasan Perawatan Sistem',
+        detail: 'Untuk uang daun, barang ke-2 tanpa barcode, atau klon berseragam: tekan [R] untuk menolak sopan karena Perawatan Sistem. Jangan berdebat!',
+        color: '#f2cf46',
+      },
+      {
+        icon: '🚪',
+        short: 'Panggil Nama / Serbuan 03:00: Sembunyi & Tahan Napas',
+        detail: 'Jika tamu memanggil nama lengkapmu (Lin Mo) di bawah lampu merah atau saat Serbuan 03:00: tekan [H] masuk Lemari Kisi dan tahan [Space]!',
+        color: '#ff6b6b',
+      },
+      {
+        icon: '⚠',
+        short: 'Waspada Aturan Palsu: Bongkar Aturan #6 dengan UV',
+        detail: 'Setelah 02:00, statis bisa menyisipkan Aturan #6 merah. Sorot [V] Senter UV untuk melihat peringatan Kasir #13 lalu klik untuk mencoretnya!',
+        color: '#6ce6f2',
+      },
+    ],
+    ruleCards: [
+      {
+        title: 'ATURAN 01 · CCTV Night Vision & Jangan Tatap Wajah',
+        caption: 'Kosong di layar NV, uang asli di baki: jaga pandangan tetap turun dan selesaikan transaksi dengan tenang.',
+      },
+      {
+        title: 'ATURAN 02 · Senter Pena UV [V]',
+        caption: 'Sorot UV sebelum menyentuh uang: tanda air Penguin cyan aman, urat daun merah darah terkutuk.',
+      },
+      {
+        title: 'ATURAN 03 · Tolak Sopan: Perawatan Sistem [R]',
+        caption: '"Maaf, sistem kasir sedang dalam perawatan." Tetap sopan agar anomali tidak bisa melewati meja kasir.',
+      },
+      {
+        title: 'ATURAN 04 · Lemari Kisi Bawah Kasir [H] + [Space]',
+        caption: 'Lampu merah berkedip atau namamu dipanggil: masuk ke lemari kisi dan tahan napas sampai langkah kaki menjauh.',
+      },
+    ],
+    tutorialSteps: {
+      step1Clock: 'Absen masuk di mesin absensi dinding hijau sebelah kasir [E]',
+      step2PinRules: 'Periksa lima aturan bertahan hidup dan kartu ilustrasi dari Kasir #13',
+      step3PosBread: 'Ambil barang latihan di meja lalu pindai di mesin POS',
+      step4CctvUv: 'Periksa monitor CCTV Night Vision di kasir dan coba [V] Senter UV',
+      step5HideCabinet: 'Kenali posisi Lemari Kisi bawah kasir ([H] untuk sembunyi, tahan [Space] untuk menahan napas)',
+    },
+    waypoints: {
+      timeClock: 'Mesin Absensi Hijau [E]',
+      ruleSheet: 'Aturan Bertahan Kasir #13',
+      posRegister: 'Mesin Kasir & Pemindai POS',
+      cctvMonitor: 'Monitor CCTV (NV)',
+      hideCabinet: 'Lemari Kisi [H]',
     },
   },
 };

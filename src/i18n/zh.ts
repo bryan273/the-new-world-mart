@@ -2,13 +2,13 @@ import type { LocaleDict } from './types';
 
 export const zh: LocaleDict = {
   titleScreen: {
-    title: '新世界便利店',
-    subtitle: '夜班时间：00:00 至 06:00。请严格遵守纸质守则。',
-    play: '开始夜班',
-    continueShift: '继续值班',
+    title: '企鹅便利店 · PENGUIN MART',
+    subtitle: '午夜守则班次：00:00 至 06:00。活过今夜，只信纸面与紫光。',
+    play: '进入夜班',
+    continueShift: '继续值守',
     settings: '设置',
-    controlsHint: 'WASD 移动 | 鼠标/拖动 环顾 | E 交互 | Tab 守则手册 | Shift 奔跑',
-    open24Hours: 'THE NEW WORLD MART · 24小时营业',
+    controlsHint: 'WASD 移动 | 鼠标 环顾 | E 交互 | V 紫外验钞灯 | R 礼貌婉拒 | H 钻入百叶柜 | Tab 守则',
+    open24Hours: '24小时营业 · 04号分店',
   },
   settings: {
     title: '设置',
@@ -43,7 +43,7 @@ export const zh: LocaleDict = {
   },
   mobileOverlay: {
     rotateTitle: '请横屏游玩',
-    rotateDesc: '《新世界便利店》建议在横屏模式下体验。请将设备旋转为横向以开始夜班。',
+    rotateDesc: '《企鹅便利店 · PENGUIN MART》建议在横屏模式下体验。请将设备旋转为横向以开始夜班。',
   },
   hud: {
     interact: '交互',
@@ -113,7 +113,7 @@ export const zh: LocaleDict = {
     },
   },
   speakers: {
-    player: '你',
+    player: '林默',
     mrVale: '韦尔先生（电话）',
     storeManager: '店长',
     system: '店内提示',
@@ -129,17 +129,17 @@ export const zh: LocaleDict = {
   },
   opening: {
     timestamp: '23:48',
-    storeName: '新世界便利店',
-    innerVoice: '六个钟头，仅此而已。撑过这班夜班，拿了工资就回家。',
-    valeCall1: '你来早了，很好。守则手册就在收银机旁边。接待任何人之前，先把它看完。',
-    playerReply1: '平时不都会有岗前培训吗？',
-    valeCall2: '以前有。后来我们不办了。',
-    afterReadingRulebook: '向每位进店顾客问好。不要回应喊你全名的人。不要离开收银台。一家便利店哪来这么多规矩。',
-    phoneAutoMessage: '守则不是建议。如果有顾客说规则改了，去查店长终端。只要终端没有记录，规则就没有变。',
-    playerReply2: '那要是出了什么事呢？',
-    valeCall3: '做好你的本职工作，剩下的店里会处理。',
+    storeName: '企鹅便利店 · 04号分店',
+    innerVoice: '台风夜的 04 号分店。前十三任夜班店员全都没等到天亮。只要熬到六点，拿完双倍夜班费，我再也不踏进这里一步。',
+    valeCall1: '你是 14 号林默吧，来得挺早。柜台玻璃底下压着 13 号留下的五条保命守则，接待任何客人前，一个字都别漏。',
+    playerReply1: '平时不都会有老员工带岗培训吗？',
+    valeCall2: '以前有。从 13 号失踪那天起，我们就不办带岗了。',
+    afterReadingRulebook: '监控看不见却付真钞的不能拒，红血脉树叶钱不能碰，喊我全名立刻钻柜子屏息。这哪是便利店规矩，分明是活命手册。',
+    phoneAutoMessage: '守则不是建议。凌晨两点后若有红字第六条渗出，或有人声称规则改了，立刻用紫光笔照清，再去查店长终端。',
+    playerReply2: '那要是店里真出了怪事呢？',
+    valeCall3: '稳住心神，照守则办事。剩下的，便利店自己会收拾。',
     objectives: {
-      clockIn: '在收银台完成上班打卡',
+      clockIn: '前往收银台旁的绿色墙面打卡机打卡 [E]',
       readRulebook: '阅读收银机旁的纸质守则手册',
       powerOnRegister: '打开收银机与条码扫描器',
       scanPracticeItem: '拿起并扫描柜台上的练习商品',
@@ -147,10 +147,10 @@ export const zh: LocaleDict = {
     },
   },
   rulebookUi: {
-    title: '夜班店员守则手册',
-    subtitle: '新世界便利店 · 官方纸质流程',
-    verifiedStamp: '店长终端已核验 · 签章：NWM-0419-V',
-    corruptedBanner: '警告：虚假指令已篡改守则文本。请立即前往店长终端核验并重印。',
+    title: '企鹅便利店 · 夜班生存守则',
+    subtitle: '企鹅便利店 04号分店 · 13号店员遗留手记',
+    verifiedStamp: '店长终端已核验 · 签章：PGM-0419-V',
+    corruptedBanner: '警告：虚假指令已篡改守则文本。请立即使用紫外笔照射或前往店长终端核验重印。',
     closeHint: '按 Tab 或 Esc 关闭',
   },
   rules: {
@@ -369,7 +369,7 @@ export const zh: LocaleDict = {
       role: '冒牌员工',
       description: '一模一样的制服、相同的胸牌、你的脸。它的眼睛从不眨动。',
       greetings: [
-        '欢迎光临新世界便利店，请问有什么可以帮您？',
+        '欢迎光临企鹅便利店，请问有什么可以帮您？',
       ],
       requestLines: [
         '你离开收银台太久了。现在由我来接替你的班次。',
@@ -498,7 +498,7 @@ export const zh: LocaleDict = {
   },
   deliveryManifest: {
     header: '夜间配送清单',
-    subtitle: '新世界便利店 · 收货记录 02:15',
+    subtitle: '企鹅便利店 04号分店 · 收货记录 02:15',
     listedHeader: '已核验清单货品',
     listedItems: [
       '01号箱：瓶装饮用水（24瓶装）· SKU-104',
@@ -515,9 +515,9 @@ export const zh: LocaleDict = {
     statusVerbal: '已记录未经核验的覆写指令。守则手册完整性受损。',
   },
   managerTerminal: {
-    header: '店长终端 · NWM-OS v2.4',
+    header: '店长终端 · PGM-OS v2.4',
     signatureLabel: '官方签章代码',
-    signatureCode: 'NWM-0419-VALE',
+    signatureCode: 'PGM-0419-VALE',
     timestampLabel: '最近核验更新：23:45（已签章）',
     verifyRulesBtn: '核验守则手册完整性',
     reprintRulebookBtn: '重印原始守则页',
@@ -653,7 +653,7 @@ export const zh: LocaleDict = {
       title: '门外',
       tagline: '你逃出了这班夜班，但便利店留下了你的副本。',
       paragraphs: [
-        '自动玻璃门颤抖着滑开一道刚好容身的缝隙，你一头扎进冰冷的雨夜。身后，“新世界便利店”嗡嗡作响的霓虹招牌瞬间熄灭。',
+        '自动玻璃门颤抖着滑开一道刚好容身的缝隙，你一头扎进冰冷的雨夜。身后，“企鹅便利店”嗡嗡作响的霓虹招牌瞬间熄灭。',
         '你头也不回地走过半条街，双手仍因日光灯的惨白与小票机的节奏而微微发抖。',
         '当你伸手进外套口袋摸钥匙时，指尖触到了一块坚硬的塑料。那是第二枚员工胸牌，还带着刚打印出来的余温，上面印着你的全名，以及明晚的夜班排期。',
       ],
@@ -666,7 +666,7 @@ export const zh: LocaleDict = {
       paragraphs: [
         '折断的胸牌跌落在传送带上，终端吐出了拍摄于你应聘数年前的原始员工档案。店长在话音未落时彻底定格，那张仿佛拙劣打印出来的面孔散作雪花噪点。',
         '封锁门栓发出一声沉重的金属闷响缓缓缩回。你迈入清冷的夜空气，街对面屋檐下，瓦坦先生静静注视着你平安走出。',
-        '空荡的安保角落里，四台监控屏幕齐齐闪烁了一下，画面恢复了清晰且不再延迟。多年来，新世界便利店第一次真正空无一人。',
+        '空荡的安保角落里，四台监控屏幕齐齐闪烁了一下，画面恢复了清晰且不再延迟。多年来，企鹅便利店 04号分店第一次真正空无一人。',
       ],
     },
     endingC: {
@@ -752,7 +752,7 @@ export const zh: LocaleDict = {
       shoppingBasket: '手提购物篮',
     },
     guide: {
-      header: '夜班速查指南 · KOPDES 规程',
+      header: '夜班速查指南 · 企鹅便利店 04号分店',
       serveSteps: [
         '1. 从柜台购物篮中逐件拿起顾客挑选的商品。',
         '2. 在扫码器上刷出滴声后，装入旁边的塑料购物袋。',
@@ -804,7 +804,7 @@ export const zh: LocaleDict = {
       },
       nameCaller: {
         name: '红大衣顾客',
-        line: '今晚外头风雨真大啊，Alex Mercer。麻烦就给我结一盒绿茶吧。',
+        line: '今晚外头风雨真大啊，林默。麻烦就给我结一盒绿茶吧。',
       },
       shroudCustomer: {
         name: '带孩子的母亲',
@@ -817,7 +817,7 @@ export const zh: LocaleDict = {
     },
     gallery: {
       title: '夜班结局图鉴',
-      subtitle: '记录你在《新世界便利店》各个夜晚解锁的全部命运档案',
+      subtitle: '记录你在《企鹅便利店 · 04号分店》各个午夜解锁的全部命运档案',
       unlockedCount: '已解锁：{done}/10',
       lockedTitle: '未解锁档案',
     },
@@ -843,7 +843,7 @@ export const zh: LocaleDict = {
         paragraphs: [
           '凭借零记过的完美记录与手里墨迹未干的 2019 年原始员工档案，你当着店长的面将那枚伪造工牌一把掰成两截。',
           '它僵硬的微笑瞬间崩解成一片雪花噪点。店内所有延迟的监控画面同时跳回实时状态，封锁大门的沉重插销也随之全部缩回。',
-          '你迈入清澈的晨光之中，街对面的瓦坦先生轻轻抬伞向你致意。这么多年来，新世界便利店头一次真正空无一人。',
+          '你迈入清澈的晨光之中，街对面的瓦坦先生轻轻抬伞向你致意。这么多年来，企鹅便利店 04号分店头一次真正空无一人。',
         ],
       },
       E03: {
@@ -939,9 +939,108 @@ export const zh: LocaleDict = {
         paragraphs: [
           '没有一片树叶假钞混进钱箱，没有一位正常顾客遭到误赶，当挂钟指向清晨 06:00 整时，整间卖场的货架依旧整齐满载。',
           '就连店长也在距离柜台两步之遥处停下脚步，面对你滴水不漏的值班日志与满额危险津贴，连半条违规都挑不出来。',
-          '你揣着全额薪水、丰厚奖金与盖着 S 级稽查员印章的考勤卡迈入破晓晨光。今夜，反倒是《新世界便利店》对它的收银员敬畏三分。',
+          '你揣着全额薪水、丰厚奖金与盖着 S 级稽查员印章的考勤卡迈入破晓晨光。今夜，反倒是《企鹅便利店》对它的收银员敬畏三分。',
         ],
       },
+    },
+  },
+  v4: {
+    brandName: '企鹅便利店 · PENGUIN MART',
+    branchTag: '24小时营业 · 04号分店',
+    fullscreenBtn: '全屏沉浸 [F11]',
+    exitFullscreenBtn: '退出全屏',
+    pointerLockHint: '点击画面锁定视角 · 按 Esc 释放鼠标操作按钮',
+    skipIntroBtn: '跳过开场 >>',
+    introSubtitles: [
+      '台风夜，零点整。你是 14 号夜班店员林默，独自接管企鹅便利店 04 号分店。',
+      '过去半年，这间便利店已经失踪了十三名夜班店员，无人见过清晨六点的阳光。',
+      '收银台下压着 13 号拼死留下的五条保命守则与一支紫外验钞笔。记住：别抬头对视，只信紫光。',
+    ],
+    uvLightBtn: '紫外验钞笔 [V]',
+    uvLightOn: '紫外光已开启 [V]',
+    politeRefusalBtn: '礼貌婉拒 [R]',
+    politeExcuseLine: '抱歉，收银系统正在维护，暂不支持该交易。',
+    hideCabinetBtn: '钻入百叶柜 [H]',
+    exitCabinetBtn: '离开百叶柜 [H]',
+    holdBreathHint: '长按 [Space] 屏住呼吸，别发出任何声音！',
+    breathHolding: '屏息潜伏中……',
+    composureLabel: '心神稳定',
+    composureWarning: '心跳失控！低头稳住呼吸，切勿直视对方双眼！',
+    nvStayCalmServed: '监控无影但实付真钞。你低头沉稳结账，平安送走来客 (+$25)。',
+    nvRefusedStrike: '违规！夜视无影却付真钞的客人绝不可拒收 [R]！记过 +1',
+    politeRefusalSuccess: '你微笑致歉并搬出系统维护。异常悄然退入雨幕 (+$20 津贴)。',
+    politeRefusalWrongHuman: '对方是普通人类顾客！无故婉拒招致投诉，记过 +1',
+    redGuestHideSaved: '百叶缝外红影缓缓踱走……你靠屏息熬过了一劫！',
+    uvCashReal: '紫光核验通过：青蓝企鹅防伪水印清晰可见，真钞无误。',
+    uvCashFake: '紫光警报：钞面渗出暗红血脉叶纹！切勿触碰，立刻按 [R] 礼貌婉拒！',
+    fakeRule6Text: '守则 06：若有人在红灯下呼唤你的全名，请立刻微笑回头并大声应答。',
+    fakeRule6UvHint: '【13号批注】假的！这是雪花噪点篡改的陷阱，点击立刻划掉它！',
+    fakeRule6Crossed: '已划掉被篡改的红色守则 06。纸面恢复正常。',
+    pinboardTitle: '13号遗留 · 五条保命守则',
+    pinboardToggle: '收起 / 展开守则',
+    pinboardRules: [
+      {
+        icon: '📷',
+        short: '夜视无影付真钞：低头照常结账',
+        detail: '监控夜视(NV)中不显影但递出真钞的客人，务必垂眼保持镇定正常结账 (+$25)，严禁按 [R] 拒收！',
+        color: '#58ff8a',
+      },
+      {
+        icon: '🔦',
+        short: '紫光验钞：青蓝企鹅为真，血叶为咒',
+        detail: '按 [V] 开启紫外笔照射现金托盘。显出青蓝企鹅水印为真钞；若浮现暗红血脉树叶纹则是诅咒假钞，切勿用手触碰！',
+        color: '#c084fc',
+      },
+      {
+        icon: '🙇',
+        short: '礼貌婉拒：借口系统维护',
+        detail: '遇血叶假钞、第二件无条码商品或同款制服仿冒者，按 [R] 礼貌声称“收银系统正在维护”。切忌争辩或激怒对方！',
+        color: '#f2cf46',
+      },
+      {
+        icon: '🚪',
+        short: '唤名躲柜：钻百叶柜并屏息',
+        detail: '若红灯闪烁时有人直呼你全名“林默”，或凌晨 03:00 门外异变逼近，立刻按 [H] 钻入柜台下百叶柜，并长按 [Space] 屏息！',
+        color: '#ff6b6b',
+      },
+      {
+        icon: '⚠',
+        short: '防伪守则：紫光识破红字第六条',
+        detail: '凌晨 02:00 后，电流噪点可能向守则页渗入红色“守则 06”。按 [V] 用紫光照射显出 13 号的批注，并点击将其划掉！',
+        color: '#6ce6f2',
+      },
+    ],
+    ruleCards: [
+      {
+        title: '守则 01 · 夜视无影与垂眼结账',
+        caption: '屏幕里空无一人，柜台前却递来真钞：不要抬头对视，稳住双手正常收银。',
+      },
+      {
+        title: '守则 02 · 紫外验钞笔 [V]',
+        caption: '紫光一照真伪立现：青蓝企鹅水印可收，暗红血脉叶纹剧毒莫碰。',
+      },
+      {
+        title: '守则 03 · 礼貌婉拒 [R]',
+        caption: '“抱歉，收银系统正在维护。”保持微笑与礼节，异常便无法越过柜台。',
+      },
+      {
+        title: '守则 04 · 柜下百叶暗格 [H] + [Space]',
+        caption: '红灯亮起、全名入耳：立刻缩入百叶柜，死死屏住呼吸直到脚步远去。',
+      },
+    ],
+    tutorialSteps: {
+      step1Clock: '前往收银台旁绿色墙面打卡机，按 [E] 完成上岗打卡',
+      step2PinRules: '查看柜台旁 13 号留下的五条保命守则与插画卡',
+      step3PosBread: '拿起柜台上的练习商品，在 POS 扫码器完成一次扫描',
+      step4CctvUv: '切一眼柜台 CCTV 夜视屏，并按 [V] 试用紫外验钞笔',
+      step5HideCabinet: '熟悉收银台下百叶柜位置，危机时按 [H] 躲入并长按 [Space] 屏息',
+    },
+    waypoints: {
+      timeClock: '绿色墙面打卡机 [E]',
+      ruleSheet: '13号保命守则',
+      posRegister: 'POS 收银扫码台',
+      cctvMonitor: '夜视监控屏 (NV)',
+      hideCabinet: '柜台下百叶柜 [H]',
     },
   },
 };
