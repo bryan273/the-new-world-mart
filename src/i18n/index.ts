@@ -74,6 +74,17 @@ function writeStoredLocale(code: LocaleCode): void {
 
 let currentLocale: LocaleCode = readStoredLocale();
 
+function syncDocumentTitle(code: LocaleCode): void {
+  try {
+    if (typeof document !== 'undefined') {
+      document.title = DICTS[code].titleScreen.title;
+    }
+  } catch {
+    // Ignore
+  }
+}
+syncDocumentTitle(currentLocale);
+
 export function getLocale(): LocaleCode {
   return currentLocale;
 }
@@ -90,6 +101,7 @@ export function setLocale(code: LocaleCode): LocaleDict {
   const changed = currentLocale !== code;
   currentLocale = code;
   writeStoredLocale(code);
+  syncDocumentTitle(code);
   const dict = DICTS[code];
   if (changed) {
     for (const listener of listeners) {

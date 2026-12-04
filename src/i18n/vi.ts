@@ -2,7 +2,7 @@ import type { LocaleDict } from './types';
 
 export const vi: LocaleDict = {
   titleScreen: {
-    title: 'PENGUIN MART · 企鹅便利店',
+    title: 'PENGUIN MART',
     subtitle: 'Ca Nửa Đêm: 00:00 đến 06:00. Tuân thủ quy tắc sinh tồn và tin vào tia UV.',
     play: 'Bắt Đầu Ca Đêm',
     continueShift: 'Tiếp Tục Ca Làm',

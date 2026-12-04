@@ -151,6 +151,27 @@ export class InputManager {
     }
   }
 
+  public requestFullscreenSafe(autoLockInGameplay = false): void {
+    try {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (el.requestFullscreen) {
+        void Promise.resolve(el.requestFullscreen())
+          .then(() => {
+            if (autoLockInGameplay && !this.overlayOpen) this.requestPointerLockSafe();
+          })
+          .catch(() => {});
+      } else if (el.webkitRequestFullscreen) {
+        void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+      }
+    } catch {
+      // Ignore in restricted iframes / iOS Safari
+    }
+  }
+
   public toggleFullscreenSafe(autoLockInGameplay = true): void {
     try {
       const doc = document as Document & {

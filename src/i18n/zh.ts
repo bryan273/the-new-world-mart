@@ -2,7 +2,7 @@ import type { LocaleDict } from './types';
 
 export const zh: LocaleDict = {
   titleScreen: {
-    title: '企鹅便利店 · PENGUIN MART',
+    title: '企鹅便利店',
     subtitle: '午夜守则班次：00:00 至 06:00。活过今夜，只信纸面与紫光。',
     play: '进入夜班',
     continueShift: '继续值守',
@@ -947,7 +947,7 @@ export const zh: LocaleDict = {
   v4: {
     brandName: '企鹅便利店 · PENGUIN MART',
     branchTag: '24小时营业 · 04号分店',
-    fullscreenBtn: '全屏沉浸 [F11]',
+    fullscreenBtn: '全屏 [F]',
     exitFullscreenBtn: '退出全屏',
     pointerLockHint: '点击画面锁定视角 · 按 Esc 释放鼠标操作按钮',
     skipIntroBtn: '跳过开场 >>',

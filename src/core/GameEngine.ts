@@ -281,6 +281,7 @@ export class GameEngine {
 
   public startNewShift(): void {
     this.audio.unlock();
+    this.input.requestFullscreenSafe(false);
     this.input.tryLockLandscape();
     clearCheckpoint();
     this.state = createInitialSnapshot();
@@ -300,6 +301,7 @@ export class GameEngine {
 
   public continueFromCheckpoint(): void {
     this.audio.unlock();
+    this.input.requestFullscreenSafe(true);
     this.input.tryLockLandscape();
     const saved = loadCheckpoint();
     if (!saved) {

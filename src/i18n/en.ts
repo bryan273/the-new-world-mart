@@ -2,7 +2,7 @@ import type { LocaleDict } from './types';
 
 export const en: LocaleDict = {
   titleScreen: {
-    title: 'PENGUIN MART · 企鹅便利店',
+    title: 'PENGUIN MART',
     subtitle: 'Midnight Shift: 00:00 to 06:00. Follow the printed rules and trust UV light.',
     play: 'Start Night Shift',
     continueShift: 'Continue Shift',
@@ -947,7 +947,7 @@ export const en: LocaleDict = {
   v4: {
     brandName: 'PENGUIN MART · 企鹅便利店',
     branchTag: '24H OPEN · BRANCH #04',
-    fullscreenBtn: 'Fullscreen [F11]',
+    fullscreenBtn: 'Fullscreen [F]',
     exitFullscreenBtn: 'Exit Fullscreen',
     pointerLockHint: 'Click screen to lock camera · Press Esc to free cursor for buttons',
     skipIntroBtn: 'Skip Intro >>',

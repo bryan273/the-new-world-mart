@@ -2,7 +2,7 @@ import type { LocaleDict } from './types';
 
 export const id: LocaleDict = {
   titleScreen: {
-    title: 'PENGUIN MART · 企鹅便利店',
+    title: 'PENGUIN MART',
     subtitle: 'Shift Tengah Malam: 00:00 hingga 06:00. Patuhi aturan dan percayai sinar UV.',
     play: 'Mulai Shift Malam',
     continueShift: 'Lanjutkan Shift',
