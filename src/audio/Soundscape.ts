@@ -111,6 +111,7 @@ export class Soundscape {
   private bgmSource: AudioBufferSourceNode | null = null;
   private bgmGain: GainNode | null = null;
   private activeLocalizedVo: AudioBufferSourceNode | null = null;
+  private pendingLocalizedVo: { key: SampleKey; gainVal: number } | null = null;
 
   // Shared pre-generated procedural noise buffers (zero per-hit allocation)
   private whiteNoiseBuf: AudioBuffer | null = null;
@@ -228,7 +229,8 @@ export class Soundscape {
 
   private prefetchSampleBytes(): void {
     if (this.manifestPromise) return;
-    this.manifestPromise = fetch('./audio/manifest.json')
+    const ver = '4.2';
+    this.manifestPromise = fetch(`./audio/manifest.json?v=${ver}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((manifest: unknown) => {
@@ -237,7 +239,7 @@ export class Soundscape {
           if (!this.rawByteCache.has(file)) {
             this.rawByteCache.set(
               file,
-              fetch(`./audio/${file}`)
+              fetch(`./audio/${file}?v=${ver}`)
                 .then((res) => (res.ok ? res.arrayBuffer() : null))
                 .catch(() => null)
             );
@@ -254,26 +256,39 @@ export class Soundscape {
 
     void this.manifestPromise?.then(async (entries) => {
       if (!this.ctx || entries.length === 0) return;
-      const decodedByFile = new Map<string, AudioBuffer>();
-      for (const { key, file } of entries) {
-        let decoded = decodedByFile.get(file);
-        if (!decoded) {
+      const decodedByFile = new Map<string, Promise<AudioBuffer | null>>();
+
+      const decodeFile = (file: string): Promise<AudioBuffer | null> => {
+        const existing = decodedByFile.get(file);
+        if (existing) return existing;
+        const p = (async () => {
           const ab = await (this.rawByteCache.get(file) ?? Promise.resolve(null));
-          if (!ab || !this.ctx) continue;
-          const buf = await this.ctx.decodeAudioData(ab.slice(0)).catch(() => null);
-          if (!buf) continue;
-          decoded = buf;
-          decodedByFile.set(file, decoded);
-        }
-        this.sampleBank.set(key, decoded);
-        if (key === 'rain_loop') {
-          this.activateRainSampleLoop(decoded);
-        } else if (key === 'store_hum_loop') {
-          this.activateStoreHumSampleLoop(decoded);
-        } else if (key === 'bgm_penguin_mart') {
-          this.activateBgmLoop(decoded);
-        }
-      }
+          if (!ab || !this.ctx) return null;
+          return this.ctx.decodeAudioData(ab.slice(0)).catch(() => null);
+        })();
+        decodedByFile.set(file, p);
+        return p;
+      };
+
+      await Promise.all(
+        entries.map(async ({ key, file }) => {
+          const decoded = await decodeFile(file);
+          if (!decoded || !this.ctx) return;
+          this.sampleBank.set(key, decoded);
+          if (key === 'rain_loop') {
+            this.activateRainSampleLoop(decoded);
+          } else if (key === 'store_hum_loop') {
+            this.activateStoreHumSampleLoop(decoded);
+          } else if (key === 'bgm_penguin_mart') {
+            this.activateBgmLoop(decoded);
+          }
+          if (this.pendingLocalizedVo && this.pendingLocalizedVo.key === key && this.voiceGain) {
+            const { gainVal } = this.pendingLocalizedVo;
+            this.pendingLocalizedVo = null;
+            this.activeLocalizedVo = this.playSampleOneShot(key, this.voiceGain, gainVal);
+          }
+        })
+      );
     });
   }
 
@@ -379,19 +394,28 @@ export class Soundscape {
     this.bgmGain.gain.setTargetAtTime(active ? 0.1 : 0.14, now, 0.6);
   }
 
-  public playLocalizedVo(line: LocalizedVoLine, gainVal = 0.44): void {
+  public playLocalizedVo(line: LocalizedVoLine, gainVal = 0.62): void {
     if (!this.ctx || !this.voiceGain) return;
     const langPrefix = getLocale() === 'zh' ? 'zh' : 'en';
     const key = `vo_${langPrefix}_${line}` as SampleKey;
+    this.pendingLocalizedVo = null;
     try {
       this.activeLocalizedVo?.stop();
     } catch {
       // Ignore already stopped
     }
-    this.activeLocalizedVo = this.playSampleOneShot(key, this.voiceGain, gainVal);
+    const src = this.playSampleOneShot(key, this.voiceGain, gainVal);
+    if (src) {
+      this.activeLocalizedVo = src;
+    } else {
+      // Queue playback for as soon as parallel audio decode finishes (~150ms)
+      this.pendingLocalizedVo = { key, gainVal };
+      this.loadSampleBankOnce();
+    }
   }
 
   public stopLocalizedVo(): void {
+    this.pendingLocalizedVo = null;
     try {
       this.activeLocalizedVo?.stop();
     } catch {
