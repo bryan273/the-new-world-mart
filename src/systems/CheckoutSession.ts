@@ -55,6 +55,7 @@ export class CheckoutSession {
     this.cashInspected = true;
     const isLeaf =
       this.activeShopper.tell === 'leaf_money' ||
+      this.activeShopper.tell === 'blood_leaf_money' ||
       this.activeShopper.tell === 'back_head_twist';
     if (this.phase === 'awaiting_payment') {
       this.phase = 'awaiting_change';

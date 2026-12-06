@@ -11,7 +11,22 @@ export type V2EndingCode =
   | 'E07'
   | 'E08'
   | 'E09'
-  | 'E10';
+  | 'E10'
+  | 'E11'
+  | 'E12'
+  | 'E13'
+  | 'E14'
+  | 'E15'
+  | 'E16'
+  | 'E17'
+  | 'E18'
+  | 'E19'
+  | 'E20'
+  | 'E21'
+  | 'E22'
+  | 'E23'
+  | 'E24'
+  | 'E25';
 
 export const ALL_V2_ENDINGS: readonly V2EndingCode[] = [
   'E01',
@@ -24,6 +39,21 @@ export const ALL_V2_ENDINGS: readonly V2EndingCode[] = [
   'E08',
   'E09',
   'E10',
+  'E11',
+  'E12',
+  'E13',
+  'E14',
+  'E15',
+  'E16',
+  'E17',
+  'E18',
+  'E19',
+  'E20',
+  'E21',
+  'E22',
+  'E23',
+  'E24',
+  'E25',
 ] as const;
 
 export type ChapterId =
@@ -45,6 +75,13 @@ export type ChapterId =
 
 export interface ShiftSnapshot {
   chapter: ChapterId;
+  shiftNumber: number; // 1..5 = Shift 1-5, 6..10 = Overtime
+  assistMode: boolean;
+  inspectingCloseUp: boolean;
+  blackoutActive: boolean;
+  leafMoneyKept: number;
+  wrongChangeCount: number;
+  consecutiveHumanKicks: number;
   shiftMinutes: number; // 0 = 00:00, 360 = 06:00
   strikes: number; // 0..3 (3 = E03 Fired)
   maxStrikes: number;
@@ -107,10 +144,18 @@ export interface ShiftSnapshot {
 
 const CHECKPOINT_KEY = 'pm_checkpoint_v4';
 const ENDINGS_UNLOCKED_KEY = 'pm_unlocked_endings_v4';
+const HIGHEST_SHIFT_KEY = 'pm_highest_shift_v5';
 
 export function createInitialSnapshot(): ShiftSnapshot {
   return {
     chapter: 'title',
+    shiftNumber: 1,
+    assistMode: false,
+    inspectingCloseUp: false,
+    blackoutActive: false,
+    leafMoneyKept: 0,
+    wrongChangeCount: 0,
+    consecutiveHumanKicks: 0,
     shiftMinutes: 0,
     strikes: 0,
     maxStrikes: 3,
@@ -248,4 +293,38 @@ export function recordUnlockedEnding(code: V2EndingCode): V2EndingCode[] {
     // Ignore
   }
   return out;
+}
+
+export function getHighestUnlockedShift(): number {
+  try {
+    const raw = localStorage.getItem(HIGHEST_SHIFT_KEY);
+    if (!raw) return 1;
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return 1;
+    return Math.max(1, Math.min(10, parsed));
+  } catch {
+    return 1;
+  }
+}
+
+export function recordShiftCleared(shiftNumber: number): number {
+  const current = getHighestUnlockedShift();
+  const clampedCleared = Math.max(1, Math.min(10, Math.floor(shiftNumber)));
+  const nextUnlocked = Math.min(10, Math.max(current, clampedCleared + 1));
+  try {
+    localStorage.setItem(HIGHEST_SHIFT_KEY, String(nextUnlocked));
+  } catch {
+    // Ignore
+  }
+  return nextUnlocked;
+}
+
+export function setHighestUnlockedShift(shiftNumber: number): number {
+  const clamped = Math.max(1, Math.min(10, Math.floor(shiftNumber)));
+  try {
+    localStorage.setItem(HIGHEST_SHIFT_KEY, String(clamped));
+  } catch {
+    // Ignore
+  }
+  return clamped;
 }

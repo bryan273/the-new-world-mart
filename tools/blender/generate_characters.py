@@ -1551,12 +1551,13 @@ def build_humanoid_body(mb, joints, spec):
             )
 
         if garment in ("clerk_vest", "manager_suit"):
-            mb.add_smooth_box(
-                center=(0.0, chest.y - 0.116 * s * thin, chest.z + 0.055 * s),
-                dims=(0.088 * s, 0.028 * s, 0.17 * s),
-                tile=TILE_SHIRT,
-                weights={"Chest": 0.88, "Neck": 0.12},
-            )
+            if garment == "manager_suit":
+                mb.add_smooth_box(
+                    center=(0.0, chest.y - 0.104 * s * thin, chest.z + 0.052 * s),
+                    dims=(0.072 * s, 0.016 * s, 0.145 * s),
+                    tile=TILE_SHIRT,
+                    weights={"Chest": 0.88, "Neck": 0.12},
+                )
             for sign_l in (-1.0, 1.0):
                 mb.add_curved_strand(
                     [
@@ -2065,9 +2066,9 @@ def author_animations(arm_obj, spec):
         strip = track.strips.new(clip_name, int(action.frame_range[0]), action)
         strip.name = clip_name
 
-    elb_idle = 0.14 if is_watcher else 0.33
-    uarm_idle_x = 0.05 if is_watcher else 0.06
-    uarm_idle_z = 0.04 if is_watcher else 0.06
+    elb_idle = 0.16 if is_watcher else 0.42
+    uarm_idle_x = 0.05 if is_watcher else 0.08
+    uarm_idle_z = 0.02 if is_watcher else 0.02
 
     # 1. IDLE (48 frames = 2.0s seamless loop)
     act_idle = bpy.data.actions.new("idle")

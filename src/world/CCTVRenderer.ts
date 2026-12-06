@@ -60,6 +60,37 @@ export class CCTVRenderer {
     return this.height;
   }
 
+  public getRenderTargetTexture(): THREE.Texture {
+    return this.rt.texture;
+  }
+
+  public renderToTarget(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camDef: CctvCameraDef,
+    camIndex: number,
+    hooks?: CctvRenderHooks,
+    nightVision = false
+  ): THREE.Texture {
+    this.cam.position.copy(camDef.pos);
+    this.cam.lookAt(camDef.lookAt);
+
+    const rainObj = scene.getObjectByName('exterior_rain_streaks');
+    const prevRainVis = rainObj ? rainObj.visible : false;
+    if (rainObj) rainObj.visible = false;
+
+    hooks?.onBeforeCctvRender?.(camIndex, this.cam, nightVision);
+
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.rt);
+    renderer.render(scene, this.cam);
+    renderer.setRenderTarget(prevTarget);
+
+    hooks?.onAfterCctvRender?.();
+    if (rainObj) rainObj.visible = prevRainVis;
+    return this.rt.texture;
+  }
+
   public renderToCanvas(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,

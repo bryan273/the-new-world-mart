@@ -26,7 +26,22 @@ export type V2EndingId =
   | 'E07'
   | 'E08'
   | 'E09'
-  | 'E10';
+  | 'E10'
+  | 'E11'
+  | 'E12'
+  | 'E13'
+  | 'E14'
+  | 'E15'
+  | 'E16'
+  | 'E17'
+  | 'E18'
+  | 'E19'
+  | 'E20'
+  | 'E21'
+  | 'E22'
+  | 'E23'
+  | 'E24'
+  | 'E25';
 
 export interface V2EndingEntry {
   id: string;
@@ -517,5 +532,26 @@ export interface LocaleDict {
       cctvMonitor: string;
       hideCabinet: string;
     };
+  };
+  v5: {
+    shiftSelectLabel: string;
+    overtimeTag: string;
+    lockedTag: string;
+    shiftNames: {
+      shift1: string;
+      shift2: string;
+      shift3: string;
+      shift4: string;
+      shift5: string;
+      overtime: string;
+    };
+    assistMode: string;
+    assistModeDesc: string;
+    closeUpHint: string;
+    blackoutAlert: string;
+    flashlightLabel: string;
+    wetClumpAlert: string;
+    changeExactZero: string;
+    changeAmountFmt: string;
   };
 }

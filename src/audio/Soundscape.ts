@@ -1,7 +1,7 @@
 import { settingsStore, GameSettings } from '../core/Settings';
 import { getLocale } from '../i18n';
 
-type SampleKey =
+export type SampleKey =
   | 'rain_loop'
   | 'store_hum_loop'
   | 'bgm_penguin_mart'
@@ -20,8 +20,22 @@ type SampleKey =
   | 'switch_click'
   | 'footstep_tile'
   | 'footstep_heavy'
+  | 'footstep_wet_drag'
+  | 'footstep_wet_slow'
   | 'knock_glass'
   | 'scare_sting'
+  | 'pre_scare_riser'
+  | 'jumpscare_sub'
+  | 'jumpscare_shriek'
+  | 'jumpscare_tinnitus'
+  | 'heartbeat_fast'
+  | 'power_down'
+  | 'power_up'
+  | 'glass_slam'
+  | 'shelf_creak'
+  | 'kick_slap'
+  | 'whisper_ear_1'
+  | 'whisper_ear_2'
   | 'blackout_drone'
   | 'vo_vale_intro'
   | 'vo_vale_warning'
@@ -39,7 +53,21 @@ type SampleKey =
   | 'vo_en_phone_briefing'
   | 'vo_en_phone_2am_trap'
   | 'vo_en_pa_3am_warning'
-  | 'vo_en_polite_excuse';
+  | 'vo_en_polite_excuse'
+  | 'vo_id_intro_narrator'
+  | 'vo_id_phone_briefing'
+  | 'vo_id_phone_2am_trap'
+  | 'vo_id_pa_3am_warning'
+  | 'vo_id_polite_excuse'
+  | 'vo_cust_human_greet_m'
+  | 'vo_cust_human_greet_f'
+  | 'vo_cust_human_angry_kick'
+  | 'vo_cust_anomaly_lure_1'
+  | 'vo_cust_anomaly_lure_2'
+  | 'vo_cust_anomaly_hiss_kick'
+  | 'vo_cust_boss_audit_calm'
+  | 'vo_cust_monster_scream_tall'
+  | 'vo_cust_monster_scream_fem';
 
 export type LocalizedVoLine =
   | 'intro_narrator'
@@ -47,6 +75,25 @@ export type LocalizedVoLine =
   | 'phone_2am_trap'
   | 'pa_3am_warning'
   | 'polite_excuse';
+
+export type SpatialFootstepKind = 'tile' | 'heavy' | 'wet_drag';
+
+export type CustomerBarkKind =
+  | 'human_m'
+  | 'human_f'
+  | 'human_angry'
+  | 'anomaly_lure_1'
+  | 'anomaly_lure_2'
+  | 'anomaly_hiss'
+  | 'boss_calm';
+
+export interface VoiceCadenceOptions {
+  isAnomaly?: boolean;
+  gender?: 'm' | 'f';
+  actorId?: string;
+  barkKind?: CustomerBarkKind;
+  pitchJitter?: number;
+}
 
 const ALL_SAMPLE_KEYS: readonly SampleKey[] = [
   'rain_loop',
@@ -67,8 +114,22 @@ const ALL_SAMPLE_KEYS: readonly SampleKey[] = [
   'switch_click',
   'footstep_tile',
   'footstep_heavy',
+  'footstep_wet_drag',
+  'footstep_wet_slow',
   'knock_glass',
   'scare_sting',
+  'pre_scare_riser',
+  'jumpscare_sub',
+  'jumpscare_shriek',
+  'jumpscare_tinnitus',
+  'heartbeat_fast',
+  'power_down',
+  'power_up',
+  'glass_slam',
+  'shelf_creak',
+  'kick_slap',
+  'whisper_ear_1',
+  'whisper_ear_2',
   'blackout_drone',
   'vo_vale_intro',
   'vo_vale_warning',
@@ -87,7 +148,48 @@ const ALL_SAMPLE_KEYS: readonly SampleKey[] = [
   'vo_en_phone_2am_trap',
   'vo_en_pa_3am_warning',
   'vo_en_polite_excuse',
+  'vo_id_intro_narrator',
+  'vo_id_phone_briefing',
+  'vo_id_phone_2am_trap',
+  'vo_id_pa_3am_warning',
+  'vo_id_polite_excuse',
+  'vo_cust_human_greet_m',
+  'vo_cust_human_greet_f',
+  'vo_cust_human_angry_kick',
+  'vo_cust_anomaly_lure_1',
+  'vo_cust_anomaly_lure_2',
+  'vo_cust_anomaly_hiss_kick',
+  'vo_cust_boss_audit_calm',
+  'vo_cust_monster_scream_tall',
+  'vo_cust_monster_scream_fem',
 ];
+
+const CUSTOMER_BARK_SAMPLE_MAP: Record<CustomerBarkKind, SampleKey> = {
+  human_m: 'vo_cust_human_greet_m',
+  human_f: 'vo_cust_human_greet_f',
+  human_angry: 'vo_cust_human_angry_kick',
+  anomaly_lure_1: 'vo_cust_anomaly_lure_1',
+  anomaly_lure_2: 'vo_cust_anomaly_lure_2',
+  anomaly_hiss: 'vo_cust_anomaly_hiss_kick',
+  boss_calm: 'vo_cust_boss_audit_calm',
+};
+
+const FEM_SCREAM_ENTITIES = new Set<string>([
+  'red_guest',
+  'polite',
+  'polite_leaf',
+  'char_polite_leaf',
+  'char_red_guest',
+  'mother',
+  'char_mother',
+  'student',
+  'nv_student',
+  'char_nv_student',
+  'child',
+  'phantom_child',
+  'char_child',
+  'reflection',
+]);
 
 const KNOWN_SAMPLE_KEY_SET = new Set<string>(ALL_SAMPLE_KEYS);
 
@@ -107,12 +209,37 @@ export class Soundscape {
   private manifestPromise: Promise<Array<{ key: SampleKey; file: string }>> | null = null;
   private manifestDecoded = false;
   private rainSampleActive = false;
+  private rainSampleGain: GainNode | null = null;
   private storeHumSampleActive = false;
+  private storeHumSampleGain: GainNode | null = null;
   private bgmSampleActive = false;
   private bgmSource: AudioBufferSourceNode | null = null;
+  private bgmFilter: BiquadFilterNode | null = null;
   private bgmGain: GainNode | null = null;
   private activeLocalizedVo: AudioBufferSourceNode | null = null;
   private pendingLocalizedVo: { key: SampleKey; gainVal: number } | null = null;
+  private activeCustomerBark: AudioBufferSourceNode | null = null;
+  private pendingCustomerBark: { key: SampleKey; gainVal: number; rate: number } | null = null;
+
+  // Dynamic tension, dead-air silence & blackout state
+  private tensionLevel = 0;
+  private shiftMinutes = 0;
+  private anomalyDetuneActive = false;
+  private blackoutActive = false;
+  private deadAirUntil = 0;
+  private deadAirTimer: number | null = null;
+  private lastAppliedBgmFreq = 20000;
+  private lastAppliedBgmGain = 0.11;
+
+  // Spatial listener cache & proximity heartbeat state
+  private lastListenerPos = { x: -5.0, y: 1.66, z: 1.65 };
+  private lastListenerYaw = Math.PI;
+  private heartbeatLoopSource: AudioBufferSourceNode | null = null;
+  private heartbeatLoopGain: GainNode | null = null;
+  private heartbeatFallbackTimer: number | null = null;
+  private proximityDistanceMeters: number | null = null;
+  private lastHeartbeatGain = 0;
+  private lastHeartbeatRate = 1.0;
 
   // Shared pre-generated procedural noise buffers (zero per-hit allocation)
   private whiteNoiseBuf: AudioBuffer | null = null;
@@ -235,7 +362,7 @@ export class Soundscape {
 
   private prefetchSampleBytes(): void {
     if (this.manifestPromise) return;
-    const ver = '4.2';
+    const ver = '5.0';
     this.manifestPromise = fetch(`./audio/manifest.json?v=${ver}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
@@ -287,11 +414,22 @@ export class Soundscape {
             this.activateStoreHumSampleLoop(decoded);
           } else if (key === 'bgm_penguin_mart') {
             this.activateBgmLoop(decoded);
+          } else if (
+            key === 'heartbeat_fast' &&
+            this.proximityDistanceMeters !== null &&
+            this.proximityDistanceMeters < 8.0
+          ) {
+            this.setProximityHeartbeat(this.proximityDistanceMeters);
           }
           if (this.pendingLocalizedVo && this.pendingLocalizedVo.key === key && this.voiceGain) {
             const { gainVal } = this.pendingLocalizedVo;
             this.pendingLocalizedVo = null;
             this.activeLocalizedVo = this.playSampleOneShot(key, this.voiceGain, gainVal);
+          }
+          if (this.pendingCustomerBark && this.pendingCustomerBark.key === key && this.voiceGain) {
+            const { gainVal, rate } = this.pendingCustomerBark;
+            this.pendingCustomerBark = null;
+            this.activeCustomerBark = this.playSampleOneShot(key, this.voiceGain, gainVal, rate);
           }
         })
       );
@@ -337,6 +475,7 @@ export class Soundscape {
     src.connect(sampleGain);
     sampleGain.connect(this.ambienceGain);
     src.start(now);
+    this.rainSampleGain = sampleGain;
 
     if (this.proceduralRainMaster) {
       this.proceduralRainMaster.gain.setTargetAtTime(0.015, now, 0.35);
@@ -352,17 +491,19 @@ export class Soundscape {
     src.buffer = buffer;
     src.loop = true;
     const sampleGain = this.ctx.createGain();
+    const targetHum = this.blackoutActive ? 0.006 : 0.16;
     sampleGain.gain.setValueAtTime(0.0001, now);
-    sampleGain.gain.linearRampToValueAtTime(0.16, now + 0.9);
+    sampleGain.gain.linearRampToValueAtTime(targetHum, now + 0.9);
     src.connect(sampleGain);
     sampleGain.connect(this.ambienceGain);
     src.start(now);
+    this.storeHumSampleGain = sampleGain;
 
     if (this.humGain) {
-      this.humGain.gain.setTargetAtTime(0.004, now, 0.35);
+      this.humGain.gain.setTargetAtTime(this.blackoutActive ? 0.0004 : 0.004, now, 0.35);
     }
     if (this.fridgeGain) {
-      this.fridgeGain.gain.setTargetAtTime(0.012, now, 0.35);
+      this.fridgeGain.gain.setTargetAtTime(this.blackoutActive ? 0.002 : 0.012, now, 0.35);
     }
   }
 
@@ -374,14 +515,20 @@ export class Soundscape {
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
+    src.playbackRate.setValueAtTime(this.anomalyDetuneActive ? 0.945 : 1.0, now);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 2100;
+    lp.Q.value = 0.7;
+
+    const { freq, gain: targetGain } = this.computeTargetBgmState();
+    lp.frequency.setValueAtTime(freq, now);
 
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.11, now + 1.8);
+    if (now >= this.deadAirUntil) {
+      gain.gain.linearRampToValueAtTime(targetGain, now + 1.8);
+    }
 
     src.connect(lp);
     lp.connect(gain);
@@ -389,15 +536,107 @@ export class Soundscape {
     src.start(now);
 
     this.bgmSource = src;
+    this.bgmFilter = lp;
     this.bgmGain = gain;
+    this.lastAppliedBgmFreq = freq;
+    this.lastAppliedBgmGain = targetGain;
+  }
+
+  private computeTargetBgmState(): { freq: number; gain: number } {
+    if (this.tensionLevel > 0.65 || this.shiftMinutes >= 180) {
+      const highStressGain = this.blackoutActive
+        ? 0.0005
+        : this.tensionLevel > 0.85
+          ? 0.012
+          : 0.02;
+      return { freq: 260, gain: highStressGain };
+    }
+    if (this.tensionLevel < 0.4 && this.shiftMinutes < 180) {
+      const calmGain = this.blackoutActive
+        ? 0.0005
+        : this.anomalyDetuneActive
+          ? 0.095
+          : 0.11;
+      return { freq: 20000, gain: calmGain };
+    }
+    const t = Math.max(0, Math.min(1, (this.tensionLevel - 0.4) / 0.25));
+    const interpFreq = 20000 * Math.pow(260 / 20000, t);
+    const baseCalm = this.anomalyDetuneActive ? 0.095 : 0.11;
+    const interpGain = this.blackoutActive ? 0.0005 : baseCalm + (0.02 - baseCalm) * t;
+    return { freq: interpFreq, gain: interpGain };
+  }
+
+  public setTensionLevel(level: number, shiftMinutes = 0): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0));
+    this.tensionLevel = clamped;
+    this.shiftMinutes = Number.isFinite(shiftMinutes) ? shiftMinutes : 0;
+    if (!this.ctx || !this.bgmFilter || !this.bgmGain) return;
+
+    const now = this.ctx.currentTime;
+    const { freq, gain } = this.computeTargetBgmState();
+
+    if (Math.abs(freq - this.lastAppliedBgmFreq) > 1.5) {
+      this.bgmFilter.frequency.setTargetAtTime(freq, now, 0.48);
+      this.lastAppliedBgmFreq = freq;
+    }
+    if (now >= this.deadAirUntil && Math.abs(gain - this.lastAppliedBgmGain) > 0.0015) {
+      this.bgmGain.gain.setTargetAtTime(gain, now, 0.52);
+      this.lastAppliedBgmGain = gain;
+    }
+  }
+
+  public triggerDeadAir(durationSec = 0.38): void {
+    if (!this.ctx || !this.ambienceGain) return;
+    const now = this.ctx.currentTime;
+    const holdDuration = Math.max(0.05, durationSec) + 1.8;
+    this.deadAirUntil = now + holdDuration;
+
+    const cutNode = (g: GainNode | null, fallbackCur: number): void => {
+      if (!g || !this.ctx) return;
+      const cur = Math.max(0.001, g.gain.value || fallbackCur);
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(cur, now);
+      g.gain.linearRampToValueAtTime(0.001, now + 0.025);
+    };
+
+    cutNode(this.bgmGain, this.lastAppliedBgmGain);
+    cutNode(this.ambienceGain, settingsStore.get().ambienceVolume);
+
+    if (this.deadAirTimer !== null) {
+      window.clearTimeout(this.deadAirTimer);
+    }
+    this.deadAirTimer = window.setTimeout(() => {
+      this.deadAirTimer = null;
+      this.deadAirUntil = 0;
+      if (!this.ctx || !this.ambienceGain || this.blackoutActive) return;
+
+      const tRestore = this.ctx.currentTime;
+      const targetAmb = settingsStore.get().ambienceVolume;
+      this.ambienceGain.gain.cancelScheduledValues(tRestore);
+      this.ambienceGain.gain.setValueAtTime(Math.max(0.001, this.ambienceGain.gain.value), tRestore);
+      this.ambienceGain.gain.setTargetAtTime(targetAmb, tRestore, 0.48);
+
+      if (this.bgmGain) {
+        const { gain: bgmTarget } = this.computeTargetBgmState();
+        this.bgmGain.gain.cancelScheduledValues(tRestore);
+        this.bgmGain.gain.setValueAtTime(Math.max(0.001, this.bgmGain.gain.value), tRestore);
+        this.bgmGain.gain.setTargetAtTime(bgmTarget, tRestore, 0.58);
+        this.lastAppliedBgmGain = bgmTarget;
+      }
+    }, Math.round(holdDuration * 1000));
   }
 
   public setAnomalyDetune(active: boolean): void {
+    this.anomalyDetuneActive = active;
     if (!this.ctx || !this.bgmSource || !this.bgmGain) return;
     const now = this.ctx.currentTime;
     // Subtly detune convenience-store chime loop when an anomaly is inside
     this.bgmSource.playbackRate.setTargetAtTime(active ? 0.945 : 1.0, now, 0.9);
-    this.bgmGain.gain.setTargetAtTime(active ? 0.1 : 0.14, now, 0.6);
+    if (now >= this.deadAirUntil) {
+      const { gain } = this.computeTargetBgmState();
+      this.bgmGain.gain.setTargetAtTime(gain, now, 0.6);
+      this.lastAppliedBgmGain = gain;
+    }
   }
 
   public setHidingAcoustics(hiding: boolean): void {
@@ -476,7 +715,8 @@ export class Soundscape {
 
   public playLocalizedVo(line: LocalizedVoLine, gainVal = 0.62): void {
     if (!this.ctx || !this.voiceGain) return;
-    const langPrefix = getLocale() === 'zh' ? 'zh' : 'en';
+    const locale = getLocale();
+    const langPrefix = locale === 'zh' ? 'zh' : locale === 'id' ? 'id' : 'en';
     const key = `vo_${langPrefix}_${line}` as SampleKey;
     this.pendingLocalizedVo = null;
     try {
@@ -581,17 +821,29 @@ export class Soundscape {
     const now = this.ctx.currentTime;
     const m = s.muted ? 0 : s.masterVolume;
     this.masterGain.gain.setTargetAtTime(m, now, 0.05);
-    this.ambienceGain.gain.setTargetAtTime(s.ambienceVolume, now, 0.05);
+    if (now >= this.deadAirUntil) {
+      this.ambienceGain.gain.setTargetAtTime(s.ambienceVolume, now, 0.05);
+    }
     this.sfxGain.gain.setTargetAtTime(s.sfxVolume, now, 0.05);
     this.voiceGain.gain.setTargetAtTime(s.voiceVolume, now, 0.05);
   }
 
-  private makePanner(pos: { x: number; y: number; z: number }, refDist = 1.6, maxDist = 18): PannerNode {
+  private makePanner(
+    pos: { x: number; y: number; z: number },
+    refDist = 1.6,
+    maxDist = 18,
+    rolloff = 1.0
+  ): PannerNode {
     const panner = this.ctx!.createPanner();
-    panner.panningModel = 'HRTF';
+    try {
+      panner.panningModel = 'HRTF';
+    } catch {
+      panner.panningModel = 'equalpower';
+    }
     panner.distanceModel = 'inverse';
     panner.refDistance = refDist;
     panner.maxDistance = maxDist;
+    panner.rolloffFactor = rolloff;
     const now = this.ctx!.currentTime;
     if (panner.positionX) {
       panner.positionX.setValueAtTime(pos.x, now);
@@ -605,6 +857,147 @@ export class Soundscape {
       );
     }
     return panner;
+  }
+
+  private syncListenerFromYaw(
+    listenerPos: { x: number; y?: number; z: number },
+    listenerYaw: number
+  ): void {
+    const ly = listenerPos.y ?? 1.66;
+    this.lastListenerPos = { x: listenerPos.x, y: ly, z: listenerPos.z };
+    this.lastListenerYaw = listenerYaw;
+    const fx = -Math.sin(listenerYaw);
+    const fz = -Math.cos(listenerYaw);
+    this.updateListener({ x: listenerPos.x, y: ly, z: listenerPos.z }, { x: fx, y: 0, z: fz });
+  }
+
+  private createSpatialRoute(
+    dest: AudioNode,
+    worldPos: { x: number; y?: number; z: number },
+    listenerPos: { x: number; y?: number; z: number },
+    listenerYaw: number,
+    refDist = 1.8,
+    maxDist = 18,
+    rolloff = 1.25
+  ): { input: AudioNode; disconnect: () => void } {
+    const ctx = this.ctx!;
+    const wx = worldPos.x;
+    const wy = worldPos.y ?? 1.0;
+    const wz = worldPos.z;
+
+    try {
+      const panner = ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = refDist;
+      panner.maxDistance = maxDist;
+      panner.rolloffFactor = rolloff;
+      const now = ctx.currentTime;
+      if (panner.positionX) {
+        panner.positionX.setValueAtTime(wx, now);
+        panner.positionY.setValueAtTime(wy, now);
+        panner.positionZ.setValueAtTime(wz, now);
+      } else if (typeof (panner as unknown as { setPosition?: unknown }).setPosition === 'function') {
+        (panner as unknown as { setPosition: (x: number, y: number, z: number) => void }).setPosition(
+          wx,
+          wy,
+          wz
+        );
+      }
+      panner.connect(dest);
+      return {
+        input: panner,
+        disconnect: () => {
+          try {
+            panner.disconnect();
+          } catch {
+            // Ignore cleanup errors
+          }
+        },
+      };
+    } catch {
+      // Safe stereo-pan + inverse-distance fallback when HRTF throws in headless browsers
+      const lx = listenerPos.x;
+      const ly = listenerPos.y ?? 1.66;
+      const lz = listenerPos.z;
+      const dx = wx - lx;
+      const dy = wy - ly;
+      const dz = wz - lz;
+      const dist = Math.max(refDist, Math.min(maxDist, Math.hypot(dx, dy, dz)));
+      const atten = refDist / (refDist + rolloff * (dist - refDist));
+
+      const attenGain = ctx.createGain();
+      attenGain.gain.setValueAtTime(atten, ctx.currentTime);
+      attenGain.connect(dest);
+
+      if (typeof ctx.createStereoPanner === 'function') {
+        const stereo = ctx.createStereoPanner();
+        const horiz = Math.hypot(dx, dz);
+        const rx = Math.cos(listenerYaw);
+        const rz = -Math.sin(listenerYaw);
+        const pan = horiz > 0.04 ? Math.max(-1, Math.min(1, (dx * rx + dz * rz) / horiz)) : 0;
+        stereo.pan.setValueAtTime(pan, ctx.currentTime);
+        stereo.connect(attenGain);
+        return {
+          input: stereo,
+          disconnect: () => {
+            try {
+              stereo.disconnect();
+              attenGain.disconnect();
+            } catch {
+              // Ignore cleanup errors
+            }
+          },
+        };
+      }
+
+      return {
+        input: attenGain,
+        disconnect: () => {
+          try {
+            attenGain.disconnect();
+          } catch {
+            // Ignore cleanup errors
+          }
+        },
+      };
+    }
+  }
+
+  public playSpatialSample(
+    key: SampleKey,
+    worldPos: { x: number; y?: number; z: number },
+    listenerPos: { x: number; y?: number; z: number },
+    listenerYaw: number,
+    gain = 0.28,
+    playbackRate = 1.0,
+    maxSliceSec?: number
+  ): AudioBufferSourceNode | null {
+    if (!this.ctx || !this.sfxGain) return null;
+    this.syncListenerFromYaw(listenerPos, listenerYaw);
+    const route = this.createSpatialRoute(
+      this.sfxGain,
+      worldPos,
+      listenerPos,
+      listenerYaw,
+      1.8,
+      18,
+      1.25
+    );
+    const src = this.playSampleOneShot(
+      key,
+      route.input,
+      gain,
+      playbackRate,
+      undefined,
+      maxSliceSec
+    );
+    if (src) {
+      src.onended = () => route.disconnect();
+      return src;
+    }
+    route.disconnect();
+    return null;
   }
 
   private startAmbienceLoops(): void {
@@ -788,32 +1181,40 @@ export class Soundscape {
     pos: { x: number; y: number; z: number },
     forward: { x: number; y: number; z: number }
   ): void {
+    this.lastListenerPos = { x: pos.x, y: pos.y, z: pos.z };
+    if (Math.hypot(forward.x, forward.z) > 0.001) {
+      this.lastListenerYaw = Math.atan2(-forward.x, -forward.z);
+    }
     if (!this.ctx || !this.started) return;
     const listener = this.ctx.listener;
     const now = this.ctx.currentTime;
-    if (listener.positionX) {
-      listener.positionX.setValueAtTime(pos.x, now);
-      listener.positionY.setValueAtTime(pos.y, now);
-      listener.positionZ.setValueAtTime(pos.z, now);
-      listener.forwardX.setValueAtTime(forward.x, now);
-      listener.forwardY.setValueAtTime(forward.y, now);
-      listener.forwardZ.setValueAtTime(forward.z, now);
-      listener.upX.setValueAtTime(0, now);
-      listener.upY.setValueAtTime(1, now);
-      listener.upZ.setValueAtTime(0, now);
-    } else if (
-      typeof (listener as unknown as { setPosition?: unknown }).setPosition === 'function'
-    ) {
-      (listener as unknown as { setPosition: (x: number, y: number, z: number) => void }).setPosition(
-        pos.x,
-        pos.y,
-        pos.z
-      );
-      (
-        listener as unknown as {
-          setOrientation: (fx: number, fy: number, fz: number, ux: number, uy: number, uz: number) => void;
-        }
-      ).setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
+    try {
+      if (listener.positionX) {
+        listener.positionX.setValueAtTime(pos.x, now);
+        listener.positionY.setValueAtTime(pos.y, now);
+        listener.positionZ.setValueAtTime(pos.z, now);
+        listener.forwardX.setValueAtTime(forward.x, now);
+        listener.forwardY.setValueAtTime(forward.y, now);
+        listener.forwardZ.setValueAtTime(forward.z, now);
+        listener.upX.setValueAtTime(0, now);
+        listener.upY.setValueAtTime(1, now);
+        listener.upZ.setValueAtTime(0, now);
+      } else if (
+        typeof (listener as unknown as { setPosition?: unknown }).setPosition === 'function'
+      ) {
+        (listener as unknown as { setPosition: (x: number, y: number, z: number) => void }).setPosition(
+          pos.x,
+          pos.y,
+          pos.z
+        );
+        (
+          listener as unknown as {
+            setOrientation: (fx: number, fy: number, fz: number, ux: number, uy: number, uz: number) => void;
+          }
+        ).setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
+      }
+    } catch {
+      // Ignore headless listener orientation errors
     }
   }
 
@@ -1442,47 +1843,517 @@ export class Soundscape {
     }
   }
 
-  public playSpatialFootstep(pos: { x: number; y: number; z: number }, heavy = false): void {
+  public playSpatialFootstep(
+    worldPos: { x: number; y?: number; z: number },
+    listenerPos: { x: number; y?: number; z: number },
+    listenerYaw: number,
+    kind?: SpatialFootstepKind
+  ): void;
+  public playSpatialFootstep(
+    pos: { x: number; y?: number; z: number },
+    heavy?: boolean | SpatialFootstepKind
+  ): void;
+  public playSpatialFootstep(
+    worldPos: { x: number; y?: number; z: number },
+    listenerOrHeavy?: { x: number; y?: number; z: number } | boolean | SpatialFootstepKind,
+    listenerYaw?: number,
+    kind: SpatialFootstepKind = 'tile'
+  ): void {
     if (!this.ctx || !this.sfxGain) return;
-    const now = this.ctx.currentTime;
-    const reduced = settingsStore.get().reducedIntensity;
-    const panner = this.makePanner(pos, 1.6, 16);
-    panner.connect(this.sfxGain);
 
-    const sampleKey: SampleKey = heavy ? 'footstep_heavy' : 'footstep_tile';
-    const sampleSrc = this.playSampleOneShot(
+    let resolvedListenerPos: { x: number; y?: number; z: number } = this.lastListenerPos;
+    let resolvedYaw = this.lastListenerYaw;
+    let resolvedKind: SpatialFootstepKind = 'tile';
+
+    if (typeof listenerOrHeavy === 'object' && listenerOrHeavy !== null) {
+      resolvedListenerPos = listenerOrHeavy;
+      resolvedYaw = listenerYaw ?? this.lastListenerYaw;
+      resolvedKind = kind;
+    } else if (typeof listenerOrHeavy === 'boolean') {
+      resolvedKind = listenerOrHeavy ? 'heavy' : 'tile';
+    } else if (
+      listenerOrHeavy === 'tile' ||
+      listenerOrHeavy === 'heavy' ||
+      listenerOrHeavy === 'wet_drag'
+    ) {
+      resolvedKind = listenerOrHeavy;
+    }
+
+    const reduced = settingsStore.get().reducedIntensity;
+    const sampleKey: SampleKey =
+      resolvedKind === 'wet_drag'
+        ? 'footstep_wet_drag'
+        : resolvedKind === 'heavy'
+          ? 'footstep_heavy'
+          : 'footstep_tile';
+    const gainVal =
+      resolvedKind === 'heavy'
+        ? reduced
+          ? 0.19
+          : 0.3
+        : resolvedKind === 'wet_drag'
+          ? reduced
+            ? 0.18
+            : 0.27
+          : 0.18;
+    const rate = 0.93 + Math.random() * 0.14;
+    const sliceSec = resolvedKind === 'wet_drag' ? 0.58 : 0.44;
+    const stepPos = { x: worldPos.x, y: worldPos.y ?? 0.08, z: worldPos.z };
+
+    const sampleSrc = this.playSpatialSample(
       sampleKey,
-      panner,
-      heavy ? (reduced ? 0.18 : 0.28) : 0.16,
-      heavy ? 0.86 + Math.random() * 0.08 : 0.96 + Math.random() * 0.1,
-      undefined,
-      0.44
+      stepPos,
+      resolvedListenerPos,
+      resolvedYaw,
+      gainVal,
+      rate,
+      sliceSec
     );
     if (sampleSrc) {
-      sampleSrc.onended = () => panner.disconnect();
       return;
     }
 
-    // Ceramic-tile shoe sole tap + subtle low heel thump
-    const soleFreq = (heavy ? 820 : 1100) * (0.93 + Math.random() * 0.14);
-    const soleAmp = heavy ? (reduced ? 0.085 : 0.13) : 0.075;
-    this.playNoiseGrain(panner, now, 0.028, 'bandpass', soleFreq, 1.9, soleAmp, soleFreq * 0.72);
+    const now = this.ctx.currentTime;
+    const route = this.createSpatialRoute(
+      this.sfxGain,
+      stepPos,
+      resolvedListenerPos,
+      resolvedYaw,
+      1.8,
+      18,
+      1.25
+    );
+
+    if (resolvedKind === 'wet_drag') {
+      this.playNoiseGrain(
+        route.input,
+        now,
+        0.16,
+        'bandpass',
+        640 * rate,
+        1.7,
+        reduced ? 0.075 : 0.12,
+        340
+      );
+      const dragSub = this.ctx.createOscillator();
+      const dragGain = this.ctx.createGain();
+      dragSub.type = 'sine';
+      dragSub.frequency.setValueAtTime(64, now);
+      dragSub.frequency.exponentialRampToValueAtTime(31, now + 0.18);
+      dragGain.gain.setValueAtTime(reduced ? 0.08 : 0.14, now);
+      dragGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.2);
+      dragSub.connect(dragGain);
+      dragGain.connect(route.input);
+      dragSub.start(now);
+      dragSub.stop(now + 0.22);
+      dragSub.onended = () => route.disconnect();
+      return;
+    }
+
+    const isHeavy = resolvedKind === 'heavy';
+    const soleFreq = (isHeavy ? 820 : 1100) * rate;
+    const soleAmp = isHeavy ? (reduced ? 0.085 : 0.13) : 0.075;
+    this.playNoiseGrain(route.input, now, 0.028, 'bandpass', soleFreq, 1.9, soleAmp, soleFreq * 0.72);
 
     const heel = this.ctx.createOscillator();
     heel.type = 'sine';
-    heel.frequency.setValueAtTime(heavy ? 76 : 95, now);
-    heel.frequency.exponentialRampToValueAtTime(heavy ? 32 : 44, now + (heavy ? 0.085 : 0.055));
+    heel.frequency.setValueAtTime(isHeavy ? 76 : 95, now);
+    heel.frequency.exponentialRampToValueAtTime(isHeavy ? 32 : 44, now + (isHeavy ? 0.085 : 0.055));
 
     const heelGain = this.ctx.createGain();
-    const heelAmp = heavy ? (reduced ? 0.13 : 0.21) : 0.075;
+    const heelAmp = isHeavy ? (reduced ? 0.13 : 0.21) : 0.075;
     heelGain.gain.setValueAtTime(heelAmp, now);
-    heelGain.gain.exponentialRampToValueAtTime(0.0008, now + (heavy ? 0.095 : 0.065));
+    heelGain.gain.exponentialRampToValueAtTime(0.0008, now + (isHeavy ? 0.095 : 0.065));
 
     heel.connect(heelGain);
-    heelGain.connect(panner);
+    heelGain.connect(route.input);
     heel.start(now);
-    heel.stop(now + (heavy ? 0.105 : 0.075));
-    heel.onended = () => panner.disconnect();
+    heel.stop(now + (isHeavy ? 0.105 : 0.075));
+    heel.onended = () => route.disconnect();
+  }
+
+  public setProximityHeartbeat(distanceMeters: number | null): void {
+    this.proximityDistanceMeters = distanceMeters;
+    if (!this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const active =
+      distanceMeters !== null && Number.isFinite(distanceMeters) && distanceMeters < 8.0;
+
+    if (!active) {
+      if (this.heartbeatFallbackTimer !== null) {
+        window.clearTimeout(this.heartbeatFallbackTimer);
+        this.heartbeatFallbackTimer = null;
+      }
+      if (this.heartbeatLoopGain && this.lastHeartbeatGain > 0.0005) {
+        this.heartbeatLoopGain.gain.setTargetAtTime(0.0001, now, 0.24);
+        this.lastHeartbeatGain = 0;
+      }
+      return;
+    }
+
+    const clampedDist = Math.max(1.2, Math.min(8.0, distanceMeters));
+    const closeness = (8.0 - clampedDist) / (8.0 - 1.2);
+    const reduced = settingsStore.get().reducedIntensity;
+    const maxGain = reduced ? 0.22 : 0.42;
+    const targetGain = 0.045 + closeness * (maxGain - 0.045);
+    const targetRate = 1.0 + closeness * 0.22;
+
+    const hbBuf = this.sampleBank.get('heartbeat_fast');
+    if (hbBuf) {
+      if (this.heartbeatFallbackTimer !== null) {
+        window.clearTimeout(this.heartbeatFallbackTimer);
+        this.heartbeatFallbackTimer = null;
+      }
+      if (!this.heartbeatLoopSource || !this.heartbeatLoopGain) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = hbBuf;
+        src.loop = true;
+        src.playbackRate.setValueAtTime(targetRate, now);
+
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.setTargetAtTime(targetGain, now, 0.16);
+
+        src.connect(g);
+        g.connect(this.sfxGain);
+        src.start(now);
+
+        this.heartbeatLoopSource = src;
+        this.heartbeatLoopGain = g;
+        this.lastHeartbeatGain = targetGain;
+        this.lastHeartbeatRate = targetRate;
+        return;
+      }
+
+      if (Math.abs(targetGain - this.lastHeartbeatGain) > 0.004) {
+        this.heartbeatLoopGain.gain.setTargetAtTime(targetGain, now, 0.14);
+        this.lastHeartbeatGain = targetGain;
+      }
+      if (Math.abs(targetRate - this.lastHeartbeatRate) > 0.004) {
+        this.heartbeatLoopSource.playbackRate.setTargetAtTime(targetRate, now, 0.16);
+        this.lastHeartbeatRate = targetRate;
+      }
+      return;
+    }
+
+    // Rhythmic procedural heartbeat pulse fallback while sample is still decoding
+    if (this.heartbeatFallbackTimer === null) {
+      const tickFallback = (): void => {
+        this.heartbeatFallbackTimer = null;
+        if (
+          this.proximityDistanceMeters === null ||
+          this.proximityDistanceMeters >= 8.0 ||
+          this.sampleBank.has('heartbeat_fast')
+        ) {
+          if (this.sampleBank.has('heartbeat_fast') && this.proximityDistanceMeters !== null) {
+            this.setProximityHeartbeat(this.proximityDistanceMeters);
+          }
+          return;
+        }
+        const c = Math.max(0, Math.min(1, (8.0 - Math.max(1.2, this.proximityDistanceMeters)) / 6.8));
+        this.playHeartbeatThump(0.35 + c * 0.65);
+        const intervalMs = Math.round(620 - c * 175);
+        this.heartbeatFallbackTimer = window.setTimeout(tickFallback, intervalMs);
+      };
+      tickFallback();
+    }
+  }
+
+  public playProximityHeartbeat(distanceMeters: number | null): void {
+    this.setProximityHeartbeat(distanceMeters);
+  }
+
+  public playPowerDown(): void {
+    this.blackoutActive = true;
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const reduced = settingsStore.get().reducedIntensity;
+
+    if (!this.playSampleOneShot('power_down', this.sfxGain, reduced ? 0.28 : 0.46)) {
+      // Breaker trip clunk + descending compressor motor spin-down fallback
+      this.playNoiseGrain(this.sfxGain, now, 0.032, 'bandpass', 920, 2.2, reduced ? 0.12 : 0.2, 420);
+      const motor = this.ctx.createOscillator();
+      const motorGain = this.ctx.createGain();
+      motor.type = 'sawtooth';
+      motor.frequency.setValueAtTime(165, now);
+      motor.frequency.exponentialRampToValueAtTime(32, now + 1.35);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(340, now);
+      lp.frequency.exponentialRampToValueAtTime(70, now + 1.35);
+      motorGain.gain.setValueAtTime(reduced ? 0.1 : 0.18, now);
+      motorGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.4);
+      motor.connect(lp);
+      lp.connect(motorGain);
+      motorGain.connect(this.sfxGain);
+      motor.start(now);
+      motor.stop(now + 1.45);
+    }
+
+    // Dip store fluorescent hum, chiller motor, and BGM into eerie blackout quiet
+    if (this.storeHumSampleGain) {
+      this.storeHumSampleGain.gain.cancelScheduledValues(now);
+      this.storeHumSampleGain.gain.setTargetAtTime(0.006, now, 0.22);
+    }
+    if (this.humGain) {
+      this.humGain.gain.cancelScheduledValues(now);
+      this.humGain.gain.setTargetAtTime(0.0004, now, 0.15);
+    }
+    if (this.fridgeGain) {
+      this.fridgeGain.gain.cancelScheduledValues(now);
+      this.fridgeGain.gain.setTargetAtTime(0.002, now, 0.28);
+    }
+    if (this.bgmGain) {
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setTargetAtTime(0.0005, now, 0.2);
+      this.lastAppliedBgmGain = 0.0005;
+    }
+  }
+
+  public playPowerUp(): void {
+    this.blackoutActive = false;
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const reduced = settingsStore.get().reducedIntensity;
+
+    if (!this.playSampleOneShot('power_up', this.sfxGain, reduced ? 0.26 : 0.42)) {
+      // Mechanical steel breaker throw + electrical hum spin-up fallback
+      this.playNoiseGrain(this.sfxGain, now, 0.028, 'bandpass', 1420, 2.5, reduced ? 0.12 : 0.2, 760);
+      const relay = this.ctx.createOscillator();
+      const relayGain = this.ctx.createGain();
+      relay.type = 'triangle';
+      relay.frequency.setValueAtTime(48, now + 0.05);
+      relay.frequency.exponentialRampToValueAtTime(120, now + 0.65);
+      relayGain.gain.setValueAtTime(0.001, now);
+      relayGain.gain.linearRampToValueAtTime(reduced ? 0.09 : 0.15, now + 0.12);
+      relayGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.75);
+      relay.connect(relayGain);
+      relayGain.connect(this.sfxGain);
+      relay.start(now + 0.04);
+      relay.stop(now + 0.78);
+    }
+
+    // Restore store hum, chiller compressor, ambience, and tension-aware BGM
+    if (this.ambienceGain && now >= this.deadAirUntil) {
+      this.ambienceGain.gain.setTargetAtTime(settingsStore.get().ambienceVolume, now, 0.35);
+    }
+    if (this.storeHumSampleGain) {
+      this.storeHumSampleGain.gain.cancelScheduledValues(now);
+      this.storeHumSampleGain.gain.setTargetAtTime(0.16, now + 0.12, 0.42);
+    }
+    if (this.humGain) {
+      this.humGain.gain.cancelScheduledValues(now);
+      this.humGain.gain.setTargetAtTime(this.storeHumSampleActive ? 0.004 : 0.016, now + 0.1, 0.35);
+    }
+    if (this.fridgeGain) {
+      this.fridgeGain.gain.cancelScheduledValues(now);
+      this.fridgeGain.gain.setTargetAtTime(this.storeHumSampleActive ? 0.012 : 0.075, now + 0.15, 0.45);
+    }
+    if (this.bgmGain && now >= this.deadAirUntil) {
+      const { gain } = this.computeTargetBgmState();
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setTargetAtTime(gain, now + 0.2, 0.65);
+      this.lastAppliedBgmGain = gain;
+    }
+  }
+
+  public playGlassSlam(
+    worldPos?: { x: number; y?: number; z: number },
+    listenerPos?: { x: number; y?: number; z: number },
+    listenerYaw?: number
+  ): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const reduced = settingsStore.get().reducedIntensity;
+
+    if (worldPos) {
+      const targetPos = { x: worldPos.x, y: worldPos.y ?? 1.5, z: worldPos.z };
+      const lPos = listenerPos ?? this.lastListenerPos;
+      const lYaw = listenerYaw ?? this.lastListenerYaw;
+      if (
+        this.playSpatialSample(
+          'glass_slam',
+          targetPos,
+          lPos,
+          lYaw,
+          reduced ? 0.36 : 0.64,
+          0.97 + Math.random() * 0.06
+        )
+      ) {
+        return;
+      }
+      const now = this.ctx.currentTime;
+      const route = this.createSpatialRoute(this.sfxGain, targetPos, lPos, lYaw, 2.2, 20, 1.15);
+      this.playProceduralGlassSlam(route.input, now, reduced ? 0.45 : 1.0, () => route.disconnect());
+      return;
+    }
+
+    if (this.playSampleOneShot('glass_slam', this.sfxGain, reduced ? 0.28 : 0.48)) {
+      return;
+    }
+    this.playProceduralGlassSlam(this.sfxGain, this.ctx.currentTime, reduced ? 0.45 : 0.85);
+  }
+
+  private playProceduralGlassSlam(
+    dest: AudioNode,
+    now: number,
+    scale: number,
+    onEnded?: () => void
+  ): void {
+    if (!this.ctx) return;
+    this.playNoiseGrain(dest, now, 0.045, 'bandpass', 1650, 1.8, 0.22 * scale, 620);
+    const boom = this.ctx.createOscillator();
+    const boomGain = this.ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(118, now);
+    boom.frequency.exponentialRampToValueAtTime(38, now + 0.38);
+    boomGain.gain.setValueAtTime(0.32 * scale, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.42);
+    boom.connect(boomGain);
+    boomGain.connect(dest);
+    boom.start(now);
+    boom.stop(now + 0.45);
+    if (onEnded) {
+      boom.onended = onEnded;
+    }
+  }
+
+  public playShelfCreak(
+    worldPos?: { x: number; y?: number; z: number },
+    listenerPos?: { x: number; y?: number; z: number },
+    listenerYaw?: number
+  ): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const reduced = settingsStore.get().reducedIntensity;
+    const rate = 0.95 + Math.random() * 0.1;
+
+    if (worldPos) {
+      const targetPos = { x: worldPos.x, y: worldPos.y ?? 1.35, z: worldPos.z };
+      const lPos = listenerPos ?? this.lastListenerPos;
+      const lYaw = listenerYaw ?? this.lastListenerYaw;
+      if (
+        this.playSpatialSample(
+          'shelf_creak',
+          targetPos,
+          lPos,
+          lYaw,
+          reduced ? 0.26 : 0.42,
+          rate
+        )
+      ) {
+        return;
+      }
+      const now = this.ctx.currentTime;
+      const route = this.createSpatialRoute(this.sfxGain, targetPos, lPos, lYaw, 1.8, 18, 1.25);
+      this.playProceduralShelfCreak(route.input, now, reduced ? 0.5 : 1.0, () => route.disconnect());
+      return;
+    }
+
+    if (this.playSampleOneShot('shelf_creak', this.sfxGain, reduced ? 0.2 : 0.32, rate)) {
+      return;
+    }
+    this.playProceduralShelfCreak(this.sfxGain, this.ctx.currentTime, reduced ? 0.5 : 0.85);
+  }
+
+  private playProceduralShelfCreak(
+    dest: AudioNode,
+    now: number,
+    scale: number,
+    onEnded?: () => void
+  ): void {
+    if (!this.ctx) return;
+    this.playNoiseGrain(dest, now, 0.08, 'bandpass', 2850, 1.9, 0.08 * scale, 1900);
+    const groan = this.ctx.createOscillator();
+    const groanGain = this.ctx.createGain();
+    groan.type = 'sawtooth';
+    groan.frequency.setValueAtTime(215, now + 0.03);
+    groan.frequency.linearRampToValueAtTime(168, now + 0.42);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now + 0.03);
+    bp.Q.setValueAtTime(4.2, now + 0.03);
+    groanGain.gain.setValueAtTime(0.001, now + 0.03);
+    groanGain.gain.linearRampToValueAtTime(0.095 * scale, now + 0.1);
+    groanGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.46);
+    groan.connect(bp);
+    bp.connect(groanGain);
+    groanGain.connect(dest);
+    groan.start(now + 0.03);
+    groan.stop(now + 0.48);
+    if (onEnded) {
+      groan.onended = onEnded;
+    }
+  }
+
+  public playWhisperBehindEar(variant: 1 | 2 = 1): void {
+    if (!this.ctx || !this.voiceGain) return;
+    const reduced = settingsStore.get().reducedIntensity;
+    const key: SampleKey = variant === 2 ? 'whisper_ear_2' : 'whisper_ear_1';
+    const lPos = this.lastListenerPos;
+    const yaw = this.lastListenerYaw;
+
+    // Position 0.35m behind neck and slightly offset toward right (variant 1) or left (variant 2) ear
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const earSide = variant === 2 ? -0.22 : 0.22;
+    const behindPos = {
+      x: lPos.x - fx * 0.35 + rx * earSide,
+      y: lPos.y - 0.04,
+      z: lPos.z - fz * 0.35 + rz * earSide,
+    };
+
+    const route = this.createSpatialRoute(this.voiceGain, behindPos, lPos, yaw, 0.6, 6.0, 1.0);
+    const src = this.playSampleOneShot(
+      key,
+      route.input,
+      reduced ? 0.26 : 0.48,
+      0.97 + Math.random() * 0.06
+    );
+    if (src) {
+      src.onended = () => route.disconnect();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.16;
+      this.playNoiseGrain(
+        route.input,
+        t,
+        0.13,
+        'bandpass',
+        (variant === 2 ? 1850 : 1380) + (i % 2) * 240,
+        2.5,
+        reduced ? 0.045 : 0.085,
+        1050
+      );
+    }
+    window.setTimeout(() => route.disconnect(), 650);
+  }
+
+  public playKickOutReaction(isAnomaly: boolean): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const reduced = settingsStore.get().reducedIntensity;
+    const now = this.ctx.currentTime;
+
+    if (!this.playSampleOneShot('kick_slap', this.sfxGain, reduced ? 0.24 : 0.4)) {
+      this.playNoiseGrain(this.sfxGain, now, 0.036, 'bandpass', 1350, 1.9, reduced ? 0.12 : 0.22, 580);
+      const slapThud = this.ctx.createOscillator();
+      const slapGain = this.ctx.createGain();
+      slapThud.type = 'sine';
+      slapThud.frequency.setValueAtTime(125, now);
+      slapThud.frequency.exponentialRampToValueAtTime(46, now + 0.14);
+      slapGain.gain.setValueAtTime(reduced ? 0.14 : 0.24, now);
+      slapGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      slapThud.connect(slapGain);
+      slapGain.connect(this.sfxGain);
+      slapThud.start(now);
+      slapThud.stop(now + 0.18);
+    }
+
+    this.playCustomerBark(isAnomaly ? 'anomaly_hiss' : 'human_angry', 0.03);
   }
 
   public playPlayerFootstep(): void {
@@ -1522,12 +2393,94 @@ export class Soundscape {
 
   private whisperToggle = 0;
   private bossVoToggle = 0;
+  private customerGreetToggle = 0;
+  private anomalyLureToggle = 0;
+
+  public stopCustomerBark(): void {
+    this.pendingCustomerBark = null;
+    try {
+      this.activeCustomerBark?.stop();
+    } catch {
+      // Ignore already stopped
+    }
+    this.activeCustomerBark = null;
+  }
+
+  public playCustomerBark(kind: CustomerBarkKind, pitchJitter = 0.04): void {
+    if (!this.ctx || !this.voiceGain) return;
+    const key = CUSTOMER_BARK_SAMPLE_MAP[kind];
+    const clampedJitter = Math.max(0, Math.min(0.2, pitchJitter));
+    const rate =
+      clampedJitter > 0 ? 1.0 + (Math.random() * 2 - 1) * clampedJitter : 1.0;
+    const reduced = settingsStore.get().reducedIntensity;
+    const isIntense = kind === 'anomaly_hiss' || kind === 'human_angry';
+    const gainVal = isIntense && reduced ? 0.34 : 0.52;
+
+    this.stopCustomerBark();
+
+    const src = this.playSampleOneShot(key, this.voiceGain, gainVal, rate);
+    if (src) {
+      this.activeCustomerBark = src;
+      src.onended = () => {
+        if (this.activeCustomerBark === src) {
+          this.activeCustomerBark = null;
+        }
+      };
+      return;
+    }
+
+    // Queue sample if bank is still decoding AND run light procedural voice cue
+    this.pendingCustomerBark = { key, gainVal, rate };
+    this.loadSampleBankOnce();
+
+    const isUncanny =
+      kind === 'anomaly_lure_1' || kind === 'anomaly_lure_2' || kind === 'anomaly_hiss';
+    this.playProceduralSpeechCadence(
+      kind === 'boss_calm' ? 114 : kind === 'human_f' ? 208 : 164,
+      isUncanny
+    );
+  }
+
+  private playProceduralSpeechCadence(baseFreq: number, uncanny: boolean): void {
+    if (!this.ctx || !this.voiceGain) return;
+    const now = this.ctx.currentTime;
+    const pulses = uncanny ? 4 : 3;
+    for (let i = 0; i < pulses; i++) {
+      const t = now + i * (uncanny ? 0.15 : 0.125);
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = uncanny ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(
+        baseFreq * (uncanny ? (i % 2 === 0 ? 0.92 : 0.87) : 1 + (i % 2) * 0.08),
+        t
+      );
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = uncanny ? 640 : 840;
+      filter.Q.value = uncanny ? 2.4 : 1.7;
+
+      gain.gain.setValueAtTime(0.058, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.voiceGain);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    }
+  }
 
   public playVoiceCadence(
-    tone: 'vale' | 'vale_warning' | 'whisper' | 'boss' | 'customer' = 'vale'
+    tone: 'vale' | 'vale_warning' | 'whisper' | 'boss' | 'customer' = 'vale',
+    options?: VoiceCadenceOptions
   ): void {
     if (!this.ctx || !this.voiceGain) return;
     const now = this.ctx.currentTime;
+
+    if (options?.barkKind) {
+      this.playCustomerBark(options.barkKind, options.pitchJitter ?? 0.04);
+      return;
+    }
 
     if (tone === 'vale' && this.playSampleOneShot('vo_vale_intro', this.voiceGain, 0.34)) {
       return;
@@ -1536,11 +2489,24 @@ export class Soundscape {
       return;
     }
     if (tone === 'whisper') {
-      const key: SampleKey = this.whisperToggle++ % 2 === 0 ? 'vo_anomaly_1' : 'vo_anomaly_2';
-      if (this.playSampleOneShot(key, this.voiceGain, 0.32)) {
+      const whisperBank: SampleKey[] = [
+        'vo_cust_anomaly_lure_1',
+        'vo_cust_anomaly_lure_2',
+        'vo_anomaly_1',
+        'vo_anomaly_2',
+      ];
+      const key = whisperBank[this.whisperToggle++ % whisperBank.length];
+      this.stopCustomerBark();
+      const src = this.playSampleOneShot(
+        key,
+        this.voiceGain,
+        0.44,
+        0.96 + Math.random() * 0.06
+      );
+      if (src) {
+        this.activeCustomerBark = src;
         return;
       }
-      // Breathy eerie whisper cadence fallback
       for (let i = 0; i < 3; i++) {
         const t = now + i * 0.14;
         this.playNoiseGrain(this.voiceGain, t, 0.1, 'bandpass', 1450 + (i % 2) * 260, 2.6, 0.055, 1180);
@@ -1548,13 +2514,46 @@ export class Soundscape {
       return;
     }
     if (tone === 'boss') {
-      const key: SampleKey = this.bossVoToggle++ % 2 === 0 ? 'vo_boss_1' : 'vo_boss_2';
-      if (this.playSampleOneShot(key, this.voiceGain, 0.38)) {
+      const bossBank: SampleKey[] = ['vo_boss_1', 'vo_boss_2', 'vo_cust_boss_audit_calm'];
+      const key = bossBank[this.bossVoToggle++ % bossBank.length];
+      this.stopCustomerBark();
+      const src = this.playSampleOneShot(key, this.voiceGain, 0.42);
+      if (src) {
+        this.activeCustomerBark = src;
         return;
       }
     }
+    if (tone === 'customer') {
+      if (options?.isAnomaly) {
+        const lureKind: CustomerBarkKind =
+          this.anomalyLureToggle++ % 2 === 0 ? 'anomaly_lure_1' : 'anomaly_lure_2';
+        this.playCustomerBark(lureKind, options.pitchJitter ?? 0.05);
+        return;
+      }
+      const actorHint = (options?.actorId ?? '').toLowerCase();
+      const inferredFemale =
+        options?.gender === 'f' ||
+        actorHint.includes('mother') ||
+        actorHint.includes('student') ||
+        actorHint.includes('polite') ||
+        actorHint.includes('red');
+      const inferredMale =
+        options?.gender === 'm' ||
+        actorHint.includes('wattan') ||
+        actorHint.includes('delivery') ||
+        actorHint.includes('clerk');
+      const humanKind: CustomerBarkKind = inferredFemale
+        ? 'human_f'
+        : inferredMale
+          ? 'human_m'
+          : this.customerGreetToggle++ % 2 === 0
+            ? 'human_m'
+            : 'human_f';
+      this.playCustomerBark(humanKind, options?.pitchJitter ?? 0.04);
+      return;
+    }
 
-    const baseFreq = tone === 'vale' || tone === 'vale_warning' ? 142 : tone === 'boss' ? 112 : 172;
+    const baseFreq = tone === 'vale' || tone === 'vale_warning' ? 142 : 112;
     const pulses = tone === 'boss' ? 4 : 3;
 
     for (let i = 0; i < pulses; i++) {
@@ -1592,6 +2591,154 @@ export class Soundscape {
     }
   }
 
+  public playPreScareRiser(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const reduced = settingsStore.get().reducedIntensity;
+    const scale = reduced ? 0.42 : 1.0;
+    if (this.playSampleOneShot('pre_scare_riser', this.sfxGain, 0.44 * scale)) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const dur = 0.78;
+    if (this.pinkNoiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pinkNoiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(220, now);
+      bp.frequency.exponentialRampToValueAtTime(2400, now + dur);
+      bp.Q.setValueAtTime(2.4, now);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(0.24 * scale, now + dur - 0.03);
+      g.gain.linearRampToValueAtTime(0.0005, now + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + dur + 0.02);
+    }
+  }
+
+  public playLayeredJumpscare(
+    entityId = 'watcher',
+    reducedIntensity = settingsStore.get().reducedIntensity
+  ): void {
+    if (!this.ctx || !this.sfxGain || !this.voiceGain) return;
+    const now = this.ctx.currentTime;
+    // -8 dB attenuation (~0.4x) and softened high-frequency screech when reducedIntensity is enabled
+    const layerScale = reducedIntensity ? 0.4 : 1.0;
+
+    let screechSfxDest: AudioNode = this.sfxGain;
+    let screechVoiceDest: AudioNode = this.voiceGain;
+    if (reducedIntensity) {
+      const sfxSoftener = this.ctx.createBiquadFilter();
+      sfxSoftener.type = 'lowpass';
+      sfxSoftener.frequency.setValueAtTime(2200, now);
+      sfxSoftener.Q.setValueAtTime(0.7, now);
+      sfxSoftener.connect(this.sfxGain);
+      screechSfxDest = sfxSoftener;
+
+      const voSoftener = this.ctx.createBiquadFilter();
+      voSoftener.type = 'lowpass';
+      voSoftener.frequency.setValueAtTime(2400, now);
+      voSoftener.Q.setValueAtTime(0.7, now);
+      voSoftener.connect(this.voiceGain);
+      screechVoiceDest = voSoftener;
+    }
+
+    // Layer 1 (Sub-Bass Punch): jumpscare_sub sample + procedural 55 -> 28 Hz sine/sub slam
+    this.playSampleOneShot('jumpscare_sub', this.sfxGain, 0.62 * layerScale, 1.0, now);
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(55, now);
+    subOsc.frequency.exponentialRampToValueAtTime(28, now + 0.96);
+
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.46 * layerScale, now + 0.009);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.04);
+    subOsc.connect(subGain);
+    subGain.connect(this.sfxGain);
+    subOsc.start(now);
+    subOsc.stop(now + 1.08);
+
+    // Layer 2 (Dissonant Shriek Sting): scare_sting + jumpscare_shriek samples + metallic bite
+    const hitSting = this.playSampleOneShot('scare_sting', screechSfxDest, 0.48 * layerScale, 1.0, now);
+    const hitShriek = this.playSampleOneShot(
+      'jumpscare_shriek',
+      screechSfxDest,
+      0.56 * layerScale,
+      1.0,
+      now
+    );
+    if (!hitSting && !hitShriek) {
+      this.playNoiseGrain(screechSfxDest, now, 0.42, 'bandpass', 2650, 2.0, 0.22 * layerScale, 920);
+    }
+
+    // Layer 3 (Entity Vocal Scream): fem vs tall monster scream with clean procedural fallback
+    const cleanId = entityId.trim().toLowerCase();
+    const screamKey: SampleKey = FEM_SCREAM_ENTITIES.has(cleanId)
+      ? 'vo_cust_monster_scream_fem'
+      : 'vo_cust_monster_scream_tall';
+    this.stopCustomerBark();
+    const screamSrc = this.playSampleOneShot(
+      screamKey,
+      screechVoiceDest,
+      0.68 * layerScale,
+      0.97 + Math.random() * 0.06,
+      now
+    );
+    if (!screamSrc) {
+      const isFem = screamKey === 'vo_cust_monster_scream_fem';
+      const voxOsc = this.ctx.createOscillator();
+      voxOsc.type = 'sawtooth';
+      voxOsc.frequency.setValueAtTime(isFem ? 760 : 148, now);
+      voxOsc.frequency.exponentialRampToValueAtTime(isFem ? 410 : 78, now + 0.85);
+      const voxBp = this.ctx.createBiquadFilter();
+      voxBp.type = 'bandpass';
+      voxBp.frequency.setValueAtTime(isFem ? 1950 : 620, now);
+      voxBp.Q.setValueAtTime(2.8, now);
+      const voxGain = this.ctx.createGain();
+      voxGain.gain.setValueAtTime(0.001, now);
+      voxGain.gain.linearRampToValueAtTime(0.24 * layerScale, now + 0.03);
+      voxGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.9);
+      voxOsc.connect(voxBp);
+      voxBp.connect(voxGain);
+      voxGain.connect(screechVoiceDest);
+      voxOsc.start(now);
+      voxOsc.stop(now + 0.94);
+    }
+
+    // Layer 4 (Post-Hit Tinnitus Aftermath): starts at +0.72s across HARD_BLACKOUT
+    const tinnitusStart = now + 0.72;
+    this.playSampleOneShot(
+      'jumpscare_tinnitus',
+      this.sfxGain,
+      reducedIntensity ? 0.14 : 0.26,
+      1.0,
+      tinnitusStart
+    );
+
+    const ringOsc = this.ctx.createOscillator();
+    ringOsc.type = 'sine';
+    ringOsc.frequency.setValueAtTime(3550, tinnitusStart);
+
+    // -24 dBFS (~0.063 linear, halved when reducedIntensity is active) decaying over 3.2s
+    const ringPeak = reducedIntensity ? 0.031 : 0.063;
+    const ringGain = this.ctx.createGain();
+    ringGain.gain.setValueAtTime(0.0001, now);
+    ringGain.gain.setValueAtTime(0.0001, tinnitusStart);
+    ringGain.gain.linearRampToValueAtTime(ringPeak, tinnitusStart + 0.08);
+    ringGain.gain.exponentialRampToValueAtTime(0.0001, tinnitusStart + 3.2);
+
+    ringOsc.connect(ringGain);
+    ringGain.connect(this.sfxGain);
+    ringOsc.start(tinnitusStart);
+    ringOsc.stop(tinnitusStart + 3.25);
+  }
+
   public playScareSting(intensity: 'low' | 'high' = 'high'): void {
     if (!this.ctx || !this.sfxGain) return;
     const reduced = settingsStore.get().reducedIntensity;
@@ -1600,9 +2747,8 @@ export class Soundscape {
 
     this.dropSilence(1.3);
 
-    if (this.playSampleOneShot('scare_sting', this.sfxGain, 0.36 * scale)) {
-      return;
-    }
+    // Layer sample sting together with procedural sub-bass + dissonant bowed-metal cluster
+    this.playSampleOneShot('scare_sting', this.sfxGain, 0.36 * scale);
 
     // 1. Chilla's Art-style sub-bass boom (52 Hz -> 31 Hz)
     const sub = this.ctx.createOscillator();

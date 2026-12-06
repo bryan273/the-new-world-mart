@@ -1,15 +1,28 @@
 import * as THREE from 'three';
 import { BRAND_CONFIG, drawPenguinEmblem } from '../core/BrandConfig';
 import type { CCTVRenderer, CctvRenderHooks } from './CCTVRenderer';
-import { preloadAllProps, PropId, spawnProp } from './PropCatalog';
+import {
+  CursedMaskVariant,
+  preloadAllProps,
+  PropId,
+  spawnCursedMaskSubmesh,
+  spawnProp,
+} from './PropCatalog';
+
+export { spawnCursedMaskSubmesh };
+export type { CursedMaskVariant };
+
+export type CounterPaymentKind = 'none' | 'cash' | 'leaf' | 'blood_leaf';
 import {
   createAisleSignTexture,
   createAntiFatigueMatTexture,
   createCeilingTexture,
+  createDrinkWrapTexture,
   createDynamicScreenSurface,
   createFloorRoughnessTexture,
   createFloorTileTexture,
   createFootprintTexture,
+  createKonbiniPackTexture,
   createNeonSignTexture,
   createStaffPhotoTexture,
   createStickyNoteTexture,
@@ -72,6 +85,7 @@ export type InteractableKind =
   | 'wet_footprints'
   | 'cctv_desk'
   | 'fuse_breaker'
+  | 'blackout_flashlight'
   | 'entrance_sensor'
   | 'npc';
 
@@ -503,21 +517,6 @@ function createBuildingFacadeTexture(seedOffset: number): THREE.CanvasTexture {
   return makeCanvasTex(c, 1, 1, true);
 }
 
-function createProductBoxAtlasTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeLocalCanvas(128, 128);
-  ctx.fillStyle = '#f2efe8';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = '#1e2830';
-  ctx.fillRect(0, 0, 128, 34);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(14, 46, 100, 52);
-  ctx.fillStyle = '#222b32';
-  for (let x = 24; x < 104; x += 8) {
-    ctx.fillRect(x, 60, 4, 28);
-  }
-  return makeCanvasTex(c, 1, 1, true);
-}
-
 export class StoreWorld {
   public readonly scene: THREE.Scene;
   public readonly colliders: AABB[] = [];
@@ -550,28 +549,32 @@ export class StoreWorld {
   public neonSignMat!: THREE.MeshStandardMaterial;
   public lightningSilhouette!: THREE.Group;
 
-  // V2/V4 physical props & visual states
+  // V2/V4/V5 physical props & visual states
   public counterBasketGroup!: THREE.Group;
+  public counterWetClumpProp!: THREE.Group;
+  public blackoutFlashlightProp!: THREE.Group;
+  public fuseBreakerProp!: THREE.Group;
   public plasticBagGroup!: THREE.Group;
   public cashTrayGroup!: THREE.Group;
   public cashNotesMesh!: THREE.Group;
   public leafMoneyMesh!: THREE.Group;
   public uvCashGlowMesh!: THREE.Mesh;
-  public uvLeafGlowMesh!: THREE.Mesh;
   public maintenancePlacardGroup!: THREE.Group;
   public tutorialGuideDots: THREE.Mesh[] = [];
   public flyingGoodsGroup!: THREE.Group;
-  public radioDialLight!: THREE.PointLight;
+  public radioDialLight?: THREE.PointLight;
+  private radioDialMat?: THREE.MeshStandardMaterial;
   public shelfStockVisuals: Record<string, THREE.Object3D[]> = {
     aisle1: [],
     aisle2: [],
     aisle3: [],
   };
 
-  // V3 Live 3D Countertop CRT Monitor surface
+  // V3 Live 3D Countertop CRT Monitor surface (100% GPU render-target shader, zero readPixels stalls!)
   public readonly counterCctvCanvas: HTMLCanvasElement;
   private counterCctvTexture: THREE.CanvasTexture;
-  private counterCctvMaterial: THREE.MeshStandardMaterial;
+  private counterCctvMaterial: THREE.ShaderMaterial;
+  private lastCrtOverlayKey = '';
 
   private aisleBeltBuckle!: THREE.Mesh;
   private stormTreeCanopies: THREE.Group[] = [];
@@ -591,6 +594,7 @@ export class StoreWorld {
   private highlightCenter = new THREE.Vector3();
 
   private ceilingBaseMultipliers: number[] = [];
+  private ceilingLightForPanel: (THREE.PointLight | null)[] = [];
   private anomalyPresent = false;
   private lightningLight!: THREE.PointLight;
   private lightningSkyMat!: THREE.MeshBasicMaterial;
@@ -612,6 +616,12 @@ export class StoreWorld {
   private fridgeTremble = 0;
   private receiptHandAnim = 0;
   private lockdownMode = false;
+  private midShiftBlackoutActive = false;
+  private blackoutFlashlightTaken = false;
+  private stockLightDesiredOn = true;
+  private breakerLeverAmount = 0;
+  private currentPaymentKind: CounterPaymentKind = 'none';
+  private uvHighlightState = { uvOn: false, isLeaf: false };
   private emergencyPulse = false;
   private microwaveActive = false;
   private flyingAnomalyActive = false;
@@ -621,7 +631,7 @@ export class StoreWorld {
     this.scene.background = new THREE.Color(0x050b11);
     this.scene.fog = new THREE.FogExp2(0x050b11, 0.031);
 
-    // Initialize live 256x144 3D Countertop CRT canvas (exact match with CCTVRenderer 256x144!)
+    // Initialize live 256x144 3D Countertop CRT overlay canvas + GPU ShaderMaterial
     this.counterCctvCanvas = document.createElement('canvas');
     this.counterCctvCanvas.width = 256;
     this.counterCctvCanvas.height = 144;
@@ -633,13 +643,79 @@ export class StoreWorld {
     this.counterCctvTexture.magFilter = THREE.LinearFilter;
     this.counterCctvTexture.anisotropy = 4;
 
-    this.counterCctvMaterial = new THREE.MeshStandardMaterial({
-      map: this.counterCctvTexture,
-      emissiveMap: this.counterCctvTexture,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.92,
-      roughness: 0.16,
-      metalness: 0.08,
+    this.counterCctvMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uFeedTex: { value: null },
+        uOverlayTex: { value: this.counterCctvTexture },
+        uHasFeed: { value: 0.0 },
+        uNightVision: { value: 0.0 },
+        uDelayed: { value: 0.0 },
+        uTime: { value: 0.0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uFeedTex;
+        uniform sampler2D uOverlayTex;
+        uniform float uHasFeed;
+        uniform float uNightVision;
+        uniform float uDelayed;
+        uniform float uTime;
+        varying vec2 vUv;
+
+        void main() {
+          vec4 ov = texture2D(uOverlayTex, vUv);
+          if (uHasFeed < 0.5) {
+            gl_FragColor = vec4(ov.rgb, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
+
+          vec2 sampleUv = vUv;
+          if (uDelayed > 0.5) {
+            float band = floor(vUv.y * 18.0);
+            float tStep = floor(uTime * 10.0);
+            float h = fract(sin(band * 91.7 + tStep * 37.3) * 43758.5453);
+            if (h > 0.84) {
+              sampleUv.x = clamp(sampleUv.x + (h - 0.92) * 0.14, 0.0, 1.0);
+            }
+          }
+
+          vec3 raw = texture2D(uFeedTex, sampleUv).rgb;
+          float rawLum = dot(raw, vec3(0.27, 0.59, 0.14));
+
+          vec2 centered = vUv * 2.0 - 1.0;
+          float r2 = centered.x * centered.x * 0.82 + centered.y * centered.y * 0.92;
+          float vig = clamp(1.03 - r2 * 0.24, 0.62, 1.0);
+          float scan = mod(floor(vUv.y * 144.0), 2.0) < 0.5 ? 0.91 : 1.03;
+
+          float grain = fract(sin(dot(vUv * 128.0 + uTime * 3.1, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+          float gAmp = uDelayed > 0.5 ? 0.08 : (uNightVision > 0.5 ? 0.032 : 0.018);
+
+          vec3 col;
+          if (uNightVision > 0.5) {
+            float comp = (rawLum * 1.55) / (1.0 + rawLum * 0.92);
+            float phos = (0.03 + pow(clamp(comp, 0.0, 1.0), 0.78) * 0.84) * vig * scan;
+            col = vec3(phos * 0.21, phos * 0.97, phos * 0.34) + grain * vec3(0.55, 1.0, 0.65) * gAmp;
+          } else {
+            float comp = (rawLum * 1.24) / (1.0 + rawLum * 0.34);
+            float base = pow(clamp(comp, 0.0, 1.0), 0.92) * 0.92 * vig * scan;
+            col = vec3(base * 0.77, base * 0.99, base * 0.94) + raw * vec3(0.06, 0.05, 0.06) + grain * gAmp;
+          }
+          col = clamp(col, 0.0, 1.0);
+          col = mix(col, ov.rgb, ov.a);
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
     });
 
     preloadAllProps();
@@ -720,7 +796,7 @@ export class StoreWorld {
     const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.2);
     for (const mat of this.highlightedSavedEmissive.keys()) {
       mat.emissive.setHex(colorHex);
-      mat.emissiveIntensity = 0.2 + pulse * 0.34;
+      mat.emissiveIntensity = 0.055 + pulse * 0.095;
     }
 
     return this.getObjectTopWorldPos(targetObj);
@@ -776,6 +852,68 @@ export class StoreWorld {
   }
 
   public markCounterCctvDirty(): void {
+    this.counterCctvTexture.needsUpdate = true;
+  }
+
+  public setDeskCrtFeed(
+    feedTex: THREE.Texture,
+    camId: string,
+    overlayText: string,
+    delayedGlitch: boolean,
+    statusTag: string,
+    nightVision: boolean
+  ): void {
+    this.counterCctvMaterial.uniforms.uFeedTex.value = feedTex;
+    this.counterCctvMaterial.uniforms.uHasFeed.value = 1.0;
+    this.counterCctvMaterial.uniforms.uNightVision.value = nightVision ? 1.0 : 0.0;
+    this.counterCctvMaterial.uniforms.uDelayed.value = delayedGlitch ? 1.0 : 0.0;
+
+    const key = `${camId}|${overlayText}|${delayedGlitch ? 1 : 0}|${statusTag}|${nightVision ? 1 : 0}`;
+    if (key === this.lastCrtOverlayKey) return;
+    this.lastCrtOverlayKey = key;
+
+    const ctx = this.counterCctvCanvas.getContext('2d');
+    if (!ctx) return;
+    const w = 256;
+    const h = 144;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = nightVision ? 'rgba(115, 255, 152, 0.34)' : 'rgba(114, 224, 235, 0.28)';
+    ctx.lineWidth = 1.5;
+    const m = 6;
+    const bl = 12;
+    ctx.beginPath();
+    ctx.moveTo(m, m + bl);
+    ctx.lineTo(m, m);
+    ctx.lineTo(m + bl, m);
+    ctx.moveTo(w - m - bl, m);
+    ctx.lineTo(w - m, m);
+    ctx.lineTo(w - m, m + bl);
+    ctx.moveTo(m, h - m - bl);
+    ctx.lineTo(m, h - m);
+    ctx.lineTo(m + bl, h - m);
+    ctx.moveTo(w - m - bl, h - m);
+    ctx.lineTo(w - m, h - m);
+    ctx.lineTo(w - m, h - m - bl);
+    ctx.stroke();
+
+    const modeTag = nightVision ? 'NV-IR' : statusTag || (delayedGlitch ? '[DELAYED]' : '[LIVE]');
+    const label = `REC ● ${camId} ${modeTag}`;
+    ctx.font = 'bold 12px ui-monospace, monospace';
+    const boxW = Math.max(182, ctx.measureText(label).width + 20);
+    ctx.fillStyle = 'rgba(4, 10, 12, 0.68)';
+    ctx.fillRect(8, 8, boxW, 22);
+    ctx.fillStyle = delayedGlitch ? '#ff7b7b' : nightVision ? '#74ff98' : '#72e0eb';
+    ctx.fillText(label, 14, 23);
+
+    if (overlayText) {
+      ctx.fillStyle = 'rgba(4, 10, 12, 0.72)';
+      ctx.fillRect(8, h - 30, w - 16, 22);
+      ctx.fillStyle = nightVision ? '#a6ffba' : '#eccb77';
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillText(overlayText.slice(0, 52), 14, h - 15);
+    }
+
     this.counterCctvTexture.needsUpdate = true;
   }
 
@@ -912,11 +1050,11 @@ export class StoreWorld {
   }
 
   private buildLighting(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xbbe8f2, 0x141e24, 0.28);
+    this.hemiLight = new THREE.HemisphereLight(0xc2ecf5, 0x1a262e, 0.44);
     this.scene.add(this.hemiLight);
 
     // Dedicated crisp overhead spotlight above rotated Checkout Counter (-5.0, 2.85)
-    this.counterSpotLight = new THREE.PointLight(0xe4fbff, 11.5, 11, 1.45);
+    this.counterSpotLight = new THREE.PointLight(0xe4fbff, 14.5, 13.5, 1.4);
     this.counterSpotLight.position.set(-5.0, 3.25, 2.85);
     this.scene.add(this.counterSpotLight);
 
@@ -935,8 +1073,11 @@ export class StoreWorld {
     const housingMat = new THREE.MeshStandardMaterial({ color: 0x6d7d84, roughness: 0.45, metalness: 0.25 });
     const tubeGeo = new THREE.BoxGeometry(1.8, 0.06, 0.26);
 
+    // Consolidate 8 ceiling fixtures into 4 strategic PointLights (zero cubemap shadow passes)
+    const activeLightIndices = new Set([1, 2, 4, 5]);
+
     positions.forEach(([x, z], idx) => {
-      const baseMult = z >= 2.0 ? 1.04 : z >= -1.5 ? 0.82 : 0.52;
+      const baseMult = z >= 2.0 ? 1.04 : z >= -1.5 ? 0.86 : 0.58;
       this.ceilingBaseMultipliers.push(baseMult);
 
       const housing = new THREE.Mesh(housingGeo, housingMat);
@@ -953,15 +1094,15 @@ export class StoreWorld {
       this.scene.add(panel);
       this.ceilingPanels.push(mat);
 
-      const light = new THREE.PointLight(0xd9f7ff, 15 * baseMult, 14, 1.58);
-      light.position.set(x, 3.32, z);
-      if (idx === 0 || idx === 4) {
-        light.castShadow = true;
-        light.shadow.mapSize.set(512, 512);
-        light.shadow.bias = -0.002;
+      if (activeLightIndices.has(idx)) {
+        const light = new THREE.PointLight(0xd9f7ff, 18.5 * baseMult, 16.5, 1.48);
+        light.position.set(x, 3.32, z);
+        this.scene.add(light);
+        this.ceilingLights.push(light);
+        this.ceilingLightForPanel.push(light);
+      } else {
+        this.ceilingLightForPanel.push(null);
       }
-      this.scene.add(light);
-      this.ceilingLights.push(light);
     });
 
     const addSign = (title: string, sub: string, x: number, y: number, z: number, ry = 0, accent = '#72e0eb') => {
@@ -1009,22 +1150,16 @@ export class StoreWorld {
     this.scene.add(wallClock);
     this.updateWallClock('00:00', false);
 
-    this.stockLight = new THREE.PointLight(0xd6e8dd, 6.2, 10.5, 1.75);
-    this.stockLight.position.set(-4.5, 3.3, -7.8);
+    this.stockLight = new THREE.PointLight(0xd6e8dd, 8.2, 16.5, 1.55);
+    this.stockLight.position.set(-0.8, 3.3, -7.8);
     this.scene.add(this.stockLight);
 
-    for (const [x, z] of [
-      [0, 9.6],
-      [-4.2, -4.2],
-      [5.5, 0],
-    ] as [number, number][]) {
-      const l = new THREE.PointLight(0xff2e2e, 0, 14, 1.5);
-      l.position.set(x, 3.15, z);
-      this.scene.add(l);
-      this.emergencyLights.push(l);
-    }
+    const centralEmergency = new THREE.PointLight(0xff2e2e, 0, 26, 1.35);
+    centralEmergency.position.set(0, 3.15, 2.5);
+    this.scene.add(centralEmergency);
+    this.emergencyLights.push(centralEmergency);
 
-    const exteriorLight = new THREE.PointLight(0x55d8eb, 18, 18, 1.5);
+    const exteriorLight = new THREE.PointLight(0x55d8eb, 19, 19, 1.48);
     exteriorLight.position.set(0, 3.8, 12.6);
     this.scene.add(exteriorLight);
   }
@@ -1262,7 +1397,7 @@ export class StoreWorld {
     this.scene.add(this.maintenancePlacardGroup);
 
     // Desk Bell / Polite Service Bell on counter
-    const rejectBell = spawnProp('prop_reject_bell');
+    const rejectBell = spawnProp('prop_service_bell');
     rejectBell.position.set(-6.15, 1.02, 2.76);
     this.scene.add(rejectBell);
     this.registerInteractable({ id: 'reject_bell', object: rejectBell, range: 2.9, kind: 'reject_bell' });
@@ -1309,18 +1444,34 @@ export class StoreWorld {
     this.counterBasketGroup.visible = false;
     this.scene.add(this.counterBasketGroup);
 
+    // V5 Cursed Wet Hair & Dark Ichor Clump inside counter shopping basket (.glb)
+    this.counterWetClumpProp = spawnProp('prop_anomaly_wet_clump');
+    this.counterWetClumpProp.position.set(-5.65, 1.042, 3.22);
+    this.counterWetClumpProp.rotation.y = 0.24;
+    this.counterWetClumpProp.visible = false;
+    this.scene.add(this.counterWetClumpProp);
+
+    // V5 Diegetic Emergency Guard Flashlight on clerk side of counter (.glb)
+    this.blackoutFlashlightProp = spawnProp('prop_blackout_flashlight', { receiveShadow: true });
+    this.blackoutFlashlightProp.position.set(-6.38, 1.067, 2.52);
+    this.blackoutFlashlightProp.rotation.y = 0.36;
+    this.scene.add(this.blackoutFlashlightProp);
+    this.registerInteractable({
+      id: 'blackout_flashlight',
+      object: this.blackoutFlashlightProp,
+      range: 2.5,
+      kind: 'blackout_flashlight',
+    });
+
     // Payment Tray: Crisp Cash Notes vs. Wet Dark Leaf Money (.glb) + UV Fluorescent Verification Overlay
     this.cashTrayGroup = new THREE.Group();
     this.cashTrayGroup.position.set(-5.12, 1.025, 3.25);
     this.cashTrayGroup.visible = false;
-    const trayPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.26, 0.02, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0x1d2b34, roughness: 0.45 })
-    );
+    const trayPlate = spawnProp('prop_cash_tray');
     this.cashNotesMesh = spawnProp('prop_cash_notes');
     this.cashNotesMesh.position.y = 0.015;
     this.cashNotesMesh.visible = false;
-    this.leafMoneyMesh = spawnProp('prop_leaf_money');
+    this.leafMoneyMesh = spawnProp('prop_leaf_money_blood');
     this.leafMoneyMesh.position.y = 0.015;
     this.leafMoneyMesh.visible = false;
 
@@ -1341,34 +1492,7 @@ export class StoreWorld {
     this.uvCashGlowMesh.position.y = 0.036;
     this.uvCashGlowMesh.visible = false;
 
-    const uvFakeCanvas = document.createElement('canvas');
-    uvFakeCanvas.width = 128;
-    uvFakeCanvas.height = 64;
-    const ufctx = uvFakeCanvas.getContext('2d')!;
-    ufctx.clearRect(0, 0, 128, 64);
-    ufctx.strokeStyle = '#ff2a4b';
-    ufctx.lineWidth = 3;
-    ufctx.beginPath();
-    ufctx.moveTo(14, 32);
-    ufctx.lineTo(114, 32);
-    for (let x = 28; x <= 100; x += 18) {
-      ufctx.moveTo(x, 32);
-      ufctx.lineTo(x + 12, 12);
-      ufctx.moveTo(x, 32);
-      ufctx.lineTo(x + 12, 52);
-    }
-    ufctx.stroke();
-    const uvFakeTex = new THREE.CanvasTexture(uvFakeCanvas);
-    uvFakeTex.colorSpace = THREE.SRGBColorSpace;
-    this.uvLeafGlowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.18, 0.09),
-      new THREE.MeshBasicMaterial({ map: uvFakeTex, transparent: true, opacity: 0.95 })
-    );
-    this.uvLeafGlowMesh.rotation.x = -Math.PI / 2;
-    this.uvLeafGlowMesh.position.y = 0.036;
-    this.uvLeafGlowMesh.visible = false;
-
-    this.cashTrayGroup.add(trayPlate, this.cashNotesMesh, this.leafMoneyMesh, this.uvCashGlowMesh, this.uvLeafGlowMesh);
+    this.cashTrayGroup.add(trayPlate, this.cashNotesMesh, this.leafMoneyMesh, this.uvCashGlowMesh);
     this.scene.add(this.cashTrayGroup);
     this.registerInteractable({ id: 'cash_tray', object: this.cashTrayGroup, range: 2.9, kind: 'cash_tray' });
 
@@ -1411,28 +1535,14 @@ export class StoreWorld {
     counterCctv.add(nvBtnMesh);
     this.registerInteractable({ id: 'counter_cctv_nv', object: nvBtnMesh, range: 3.1, kind: 'counter_cctv' });
 
-    // Receipt Printer + Scare 1 Hidden Tiny Grey Hand
+    // Receipt Printer (.glb) + Scare 1 Hidden Tiny Pale-Grey Hand
     const printerGroup = new THREE.Group();
-    printerGroup.position.set(-4.18, 1.12, 2.85);
+    printerGroup.position.set(-4.18, 1.02, 2.85);
     printerGroup.rotation.y = Math.PI;
-    const pBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.18, 0.26),
-      new THREE.MeshStandardMaterial({ color: 0x1a2026 })
-    );
-    const paper = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.16, 0.01),
-      new THREE.MeshStandardMaterial({ color: 0xf4f4ee })
-    );
-    paper.position.set(0, 0.15, 0);
-    printerGroup.add(pBox, paper);
+    const printerModel = spawnProp('prop_receipt_printer', { receiveShadow: true });
+    printerGroup.add(printerModel);
 
-    this.receiptHand = new THREE.Group();
-    this.receiptHand.add(
-      new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.14, 0.04),
-        new THREE.MeshStandardMaterial({ color: 0x7a8286, roughness: 0.8 })
-      )
-    );
+    this.receiptHand = spawnProp('prop_cursed_receipt_hand');
     this.receiptHand.visible = false;
     printerGroup.add(this.receiptHand);
     this.scene.add(printerGroup);
@@ -1458,28 +1568,33 @@ export class StoreWorld {
     this.scene.add(book);
     this.registerInteractable({ id: 'rulebook_prop', object: book, range: 3.1, kind: 'rulebook_prop' });
 
-    // Red Employee Landline Phone (.glb) on West credenza near counter
+    // Red Employee Landline Phone (.glb) & Vintage Radio on West credenza (clear of z=1.65 walkway!)
+    const radioShelf = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.95, 1.55),
+      new THREE.MeshStandardMaterial({ color: 0x24333b, roughness: 0.62, metalness: 0.12 })
+    );
+    radioShelf.position.set(-8.45, 0.475, 0.50);
+    this.scene.add(radioShelf);
+    this.addCollider(-8.9, -8.0, -0.28, 1.28);
+
     const phone = spawnProp('prop_store_phone');
-    phone.position.set(-8.25, 1.02, 1.65);
+    phone.position.set(-8.35, 0.95, 0.95);
     phone.rotation.y = Math.PI / 2;
     this.scene.add(phone);
     this.registerInteractable({ id: 'store_phone', object: phone, range: 3.0, kind: 'store_phone' });
 
-    // Back Clerk Credenza supporting Vintage Radio
-    const radioShelf = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.95, 1.75),
-      new THREE.MeshStandardMaterial({ color: 0x24333b, roughness: 0.62, metalness: 0.12 })
-    );
-    radioShelf.position.set(-8.45, 0.475, 0.72);
-    this.scene.add(radioShelf);
-    this.addCollider(-8.9, -8.0, -0.18, 1.62);
-
     const radio = spawnProp('prop_vintage_radio');
-    radio.position.set(-8.35, 0.95, 0.55);
+    radio.position.set(-8.35, 0.95, 0.15);
     radio.rotation.y = Math.PI / 2;
-    this.radioDialLight = new THREE.PointLight(0xffaa33, 0, 2.4, 1.6);
-    this.radioDialLight.position.set(0, 0.16, 0.12);
-    radio.add(this.radioDialLight);
+    this.radioDialMat = new THREE.MeshStandardMaterial({
+      color: 0xffaa33,
+      emissive: 0xff8811,
+      emissiveIntensity: 0,
+      roughness: 0.35,
+    });
+    const radioGlowDial = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.02), this.radioDialMat);
+    radioGlowDial.position.set(0, 0.14, 0.11);
+    radio.add(radioGlowDial);
     this.scene.add(radio);
     this.registerInteractable({ id: 'vintage_radio', object: radio, range: 3.0, kind: 'vintage_radio' });
 
@@ -1574,9 +1689,7 @@ export class StoreWorld {
     clockGroup.rotation.y = Math.PI / 2;
 
     const clockProp = spawnProp('prop_time_clock_wall', { receiveShadow: true });
-    const tcLight = new THREE.PointLight(0x45ff9a, 3.6, 4.0, 1.5);
-    tcLight.position.set(0, 0.04, 0.28);
-    clockGroup.add(clockProp, tcLight);
+    clockGroup.add(clockProp);
     this.scene.add(clockGroup);
     this.registerInteractable({ id: 'time_clock', object: clockGroup, range: 3.4, kind: 'time_clock' });
 
@@ -1614,9 +1727,7 @@ export class StoreWorld {
       new THREE.MeshStandardMaterial({ color: 0xffe4a8, emissive: 0xffbe55, emissiveIntensity: 2.2 })
     );
     pendantBulb.position.set(-5.1, 2.18, 9.95);
-    const pendantLight = new THREE.PointLight(0xffca7a, 7.2, 7.5, 1.5);
-    pendantLight.position.set(-5.1, 2.08, 9.95);
-    this.scene.add(pendantCord, pendantShade, pendantBulb, pendantLight);
+    this.scene.add(pendantCord, pendantShade, pendantBulb);
 
     // Tutorial Glowing Cyan Floor Guide Dots (6 reusable dots)
     const dotGeo = new THREE.CircleGeometry(0.085, 16);
@@ -1717,41 +1828,103 @@ export class StoreWorld {
     this.scene.add(tallCab);
     this.addCollider(-8.9, -8.35, 3.34, 4.5);
 
-    // Instanced miniature colorful tobacco & night-meds packs across both cabinets (single draw call!)
-    const packGeo = new THREE.BoxGeometry(0.055, 0.11, 0.072);
-    const packMat = new THREE.MeshStandardMaterial({
-      map: createProductBoxAtlasTexture(),
-      roughness: 0.42,
-      metalness: 0.06,
-    });
-    const palette = [
-      0xd93832, 0x2678c9, 0x2ba86a, 0xe2b23b, 0xedeff2, 0x1f3a68, 0xc84b7a, 0x3ec4d6,
+    // Multi-SKU textured tobacco & night-meds packaging across both cabinets (4 compact instanced batches)
+    const tobSkus = [
+      {
+        geo: new THREE.BoxGeometry(0.056, 0.102, 0.032),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'FROST',
+            subtitle: 'MENTHOL',
+            baseColor: '#253545',
+            bandColor: '#16212c',
+            accentColor: '#4e8a88',
+            style: 'tobacco',
+          }),
+          roughness: 0.46,
+          metalness: 0.06,
+        }),
+        h: 0.102,
+      },
+      {
+        geo: new THREE.BoxGeometry(0.058, 0.096, 0.034),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'CROWN',
+            subtitle: 'CLASSIC',
+            baseColor: '#7a2c2b',
+            bandColor: '#4c1a19',
+            accentColor: '#c9a659',
+            style: 'tobacco',
+          }),
+          roughness: 0.48,
+          metalness: 0.06,
+        }),
+        h: 0.096,
+      },
+      {
+        geo: new THREE.BoxGeometry(0.082, 0.088, 0.046),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'NIGHT',
+            subtitle: 'RELIEF',
+            baseColor: '#ece9df',
+            bandColor: '#2a5a68',
+            accentColor: '#4f9c92',
+            style: 'meds',
+          }),
+          roughness: 0.44,
+          metalness: 0.04,
+        }),
+        h: 0.088,
+      },
+      {
+        geo: new THREE.BoxGeometry(0.072, 0.076, 0.038),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'HERB',
+            subtitle: 'THROAT',
+            baseColor: '#dfe5dc',
+            bandColor: '#365947',
+            accentColor: '#b88b3a',
+            style: 'meds',
+          }),
+          roughness: 0.46,
+          metalness: 0.05,
+        }),
+        h: 0.076,
+      },
     ];
-    const packCoords: [number, number, number, number][] = [];
-    for (const rowY of [1.66, 1.84, 2.02]) {
+    const tobPlacements: [number, number, number, number][][] = [[], [], [], []];
+    for (const [ri, shelfY] of [1.61, 1.79, 1.97].entries()) {
       for (let i = 0; i < 16; i++) {
-        packCoords.push([-8.58, rowY, 4.70 + i * 0.088, palette[i % palette.length]]);
+        const skuIdx = (i + ri) % 2; // Upper glass cabinet: realistic tobacco packs
+        const h = tobSkus[skuIdx].h;
+        tobPlacements[skuIdx].push([-8.58, shelfY + h * 0.5, 4.70 + i * 0.088, 0.96 + ((i * 3) % 5) * 0.015]);
       }
     }
-    for (const rowY of [1.15, 1.42, 1.69, 1.96]) {
+    for (const [ri, shelfY] of [1.10, 1.37, 1.64, 1.91].entries()) {
       for (let i = 0; i < 10; i++) {
-        packCoords.push([-8.44, rowY, 3.46 + i * 0.095, palette[(i + 3) % palette.length]]);
+        const skuIdx = 2 + ((i + ri) % 2); // Companion cabinet: night-meds & throat lozenge boxes
+        const h = tobSkus[skuIdx].h;
+        tobPlacements[skuIdx].push([-8.44, shelfY + h * 0.5, 3.46 + i * 0.095, 0.95 + ((i * 7) % 4) * 0.02]);
       }
     }
-    const packInst = new THREE.InstancedMesh(packGeo, packMat, packCoords.length);
     const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
-    packCoords.forEach(([px, py, pz, hex], idx) => {
-      dummy.position.set(px, py, pz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      packInst.setMatrixAt(idx, dummy.matrix);
-      col.setHex(hex);
-      packInst.setColorAt(idx, col);
+    tobSkus.forEach((sku, skuIdx) => {
+      const coords = tobPlacements[skuIdx];
+      if (coords.length === 0) return;
+      const inst = new THREE.InstancedMesh(sku.geo, sku.mat, coords.length);
+      coords.forEach(([px, py, pz, s], idx) => {
+        dummy.position.set(px, py, pz);
+        dummy.rotation.set(0, Math.PI / 2 + ((idx % 3) - 1) * 0.03, 0);
+        dummy.scale.set(1, s, 1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
     });
-    packInst.instanceMatrix.needsUpdate = true;
-    if (packInst.instanceColor) packInst.instanceColor.needsUpdate = true;
-    this.scene.add(packInst);
 
     // Protective glass cover over upper tobacco shelves
     const tobGlass = new THREE.Mesh(
@@ -1781,9 +1954,7 @@ export class StoreWorld {
     const odenSteamer = spawnProp('prop_oden_steamer', { receiveShadow: true });
     odenSteamer.position.set(-8.42, 0.95, 8.12);
     odenSteamer.rotation.y = Math.PI / 2;
-    const odenLight = new THREE.PointLight(0xffb85c, 2.6, 3.8, 1.6);
-    odenLight.position.set(-8.15, 1.38, 8.12);
-    this.scene.add(odenSteamer, odenLight);
+    this.scene.add(odenSteamer);
 
     // Steamed Bun / Nikuman Warm Showcase (z = 7.42)
     const bunWarmer = new THREE.Group();
@@ -1839,9 +2010,6 @@ export class StoreWorld {
         bunWarmer.add(bun);
       }
     }
-    const warmLight = new THREE.PointLight(0xffa93a, 2.2, 2.8, 1.6);
-    warmLight.position.set(0.18, 0.34, 0);
-    bunWarmer.add(warmLight);
     this.scene.add(bunWarmer);
 
     // Commercial Hot Coffee Dispenser + Stacked Paper Cups (z = 8.66)
@@ -2085,14 +2253,118 @@ export class StoreWorld {
     ];
 
     const shelfHeights = [0.38, 0.82, 1.26, 1.7];
-    const backBoxGeo = new THREE.BoxGeometry(0.14, 0.18, 0.16);
-    const backBoxMat = new THREE.MeshStandardMaterial({
-      map: createProductBoxAtlasTexture(),
-      roughness: 0.48,
-      metalness: 0.05,
-    });
-    const backTransforms: [number, number, number, number, number, number, number][] = [];
-    const boxColors = [0xd94436, 0x349e62, 0xe8a82e, 0x2b7ec9, 0xe6dec8, 0x8c4bc2, 0x24a8b8];
+    // Multi-SKU textured konbini packaging batches (varied proportions, muted natural palettes)
+    const aisleSkus = [
+      {
+        w: 0.14,
+        h: 0.22,
+        d: 0.09,
+        geo: new THREE.BoxGeometry(0.14, 0.22, 0.09),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'OAT MILK',
+            subtitle: 'CRACKERS',
+            baseColor: '#e4dbc9',
+            bandColor: '#8a5d32',
+            accentColor: '#c48f48',
+            style: 'grocery',
+          }),
+          roughness: 0.56,
+          metalness: 0.03,
+        }),
+      },
+      {
+        w: 0.13,
+        h: 0.16,
+        d: 0.10,
+        geo: new THREE.BoxGeometry(0.13, 0.16, 0.10),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'UJI TEA',
+            subtitle: 'GREEN LEAF',
+            baseColor: '#e9ebe0',
+            bandColor: '#365e4a',
+            accentColor: '#6f9c7a',
+            style: 'carton',
+          }),
+          roughness: 0.52,
+          metalness: 0.04,
+        }),
+      },
+      {
+        w: 0.15,
+        h: 0.13,
+        d: 0.14,
+        geo: new THREE.BoxGeometry(0.15, 0.13, 0.14),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'MISO',
+            subtitle: 'NOODLES',
+            baseColor: '#efe7d6',
+            bandColor: '#8c3128',
+            accentColor: '#c98e3e',
+            style: 'grocery',
+          }),
+          roughness: 0.54,
+          metalness: 0.03,
+        }),
+      },
+      {
+        w: 0.12,
+        h: 0.19,
+        d: 0.085,
+        geo: new THREE.BoxGeometry(0.12, 0.19, 0.085),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'NORI',
+            subtitle: 'SEA SALT',
+            baseColor: '#dde3e6',
+            bandColor: '#294356',
+            accentColor: '#4c8691',
+            style: 'grocery',
+          }),
+          roughness: 0.52,
+          metalness: 0.04,
+        }),
+      },
+      {
+        w: 0.10,
+        h: 0.16,
+        d: 0.10,
+        geo: new THREE.CylinderGeometry(0.048, 0.048, 0.16, 12),
+        mat: new THREE.MeshStandardMaterial({
+          map: createDrinkWrapTexture({
+            brand: 'ROAST',
+            subtitle: 'DRIP COFFEE',
+            bodyColor: '#3a271f',
+            bandColor: '#5c3d2e',
+            accentColor: '#c4974b',
+          }),
+          roughness: 0.36,
+          metalness: 0.18,
+        }),
+      },
+      {
+        w: 0.21,
+        h: 0.21,
+        d: 0.13,
+        geo: new THREE.BoxGeometry(0.21, 0.21, 0.13),
+        mat: new THREE.MeshStandardMaterial({
+          map: createKonbiniPackTexture({
+            brand: 'HOMESTYLE',
+            subtitle: 'FAMILY PACK',
+            baseColor: '#cbb38f',
+            bandColor: '#2c4154',
+            accentColor: '#9e4736',
+            style: 'grocery',
+          }),
+          roughness: 0.68,
+          metalness: 0.02,
+        }),
+      },
+    ];
+    const skuInstances: { x: number; y: number; z: number; yaw: number; sx: number; sy: number; sz: number }[][] =
+      aisleSkus.map(() => []);
 
     for (const cfg of configs) {
       // Real 3D Slotted Gondola Shelving Unit (.glb)
@@ -2167,34 +2439,54 @@ export class StoreWorld {
       }
       this.shelfStockVisuals[cfg.id] = clusters;
 
-      // Dense inner-row boxed konbini goods on all 4 shelf levels via InstancedMesh
+      // Dense varied konbini goods on inner rows across all 4 shelf levels via multi-SKU InstancedMesh
+      const aislePaletteByConfig: Record<string, number[]> = {
+        aisle1: [0, 1, 5, 3],
+        aisle2: [2, 4, 3, 0],
+        aisle3: [1, 4, 0, 5],
+      };
+      const aisleSkuList = aislePaletteByConfig[cfg.id] ?? [0, 1, 2, 3];
       for (let ti = 0; ti < shelfHeights.length; ti++) {
         const sy = shelfHeights[ti];
-        const boxH = ti === 0 ? 1.25 : 0.92;
+        const shelfTopY = sy + 0.013;
         for (const side of [-1, 1]) {
           for (let zi = 0; zi < 16; zi++) {
             const bz = -2.18 + zi * 0.3;
-            const cHex = boxColors[(zi + ti * 2 + (side > 0 ? 1 : 0)) % boxColors.length];
-            backTransforms.push([cfg.x + side * 0.13, sy + 0.09 * boxH, bz, 1, boxH, 1, cHex]);
+            const skuIdx = ti === 0 && zi % 2 === 0 ? 5 : aisleSkuList[(Math.floor(zi / 2) + ti + (side > 0 ? 1 : 0)) % aisleSkuList.length];
+            const sku = aisleSkus[skuIdx];
+            const hJitter = 0.92 + ((zi * 7 + ti * 3) % 5) * 0.032;
+            const wJitter = 0.95 + ((zi * 5 + ti) % 4) * 0.025;
+            const yawBase = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+            const yawJitter = (((zi * 11 + ti * 7) % 7) - 3) * 0.022;
+            skuInstances[skuIdx].push({
+              x: cfg.x + side * 0.135,
+              y: shelfTopY + (sku.h * hJitter) * 0.5,
+              z: bz,
+              yaw: yawBase + yawJitter,
+              sx: wJitter,
+              sy: hJitter,
+              sz: 1,
+            });
           }
         }
       }
     }
 
-    const backInst = new THREE.InstancedMesh(backBoxGeo, backBoxMat, backTransforms.length);
     const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    backTransforms.forEach(([bx, by, bz, sx, sy, sz, hex], i) => {
-      dummy.position.set(bx, by, bz);
-      dummy.scale.set(sx, sy, sz);
-      dummy.updateMatrix();
-      backInst.setMatrixAt(i, dummy.matrix);
-      color.setHex(hex);
-      backInst.setColorAt(i, color);
+    aisleSkus.forEach((sku, skuIdx) => {
+      const list = skuInstances[skuIdx];
+      if (list.length === 0) return;
+      const inst = new THREE.InstancedMesh(sku.geo, sku.mat, list.length);
+      list.forEach((item, idx) => {
+        dummy.position.set(item.x, item.y, item.z);
+        dummy.rotation.set(0, item.yaw, 0);
+        dummy.scale.set(item.sx, item.sy, item.sz);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
     });
-    backInst.instanceMatrix.needsUpdate = true;
-    if (backInst.instanceColor) backInst.instanceColor.needsUpdate = true;
-    this.scene.add(backInst);
 
     // Flying Goods Anomaly Group in Aisle 2
     this.flyingGoodsGroup = new THREE.Group();
@@ -2330,10 +2622,6 @@ export class StoreWorld {
     // Populate BOTH glass chillers with visible rows of chilled bottles, cans & cartons on all 4 wire shelves!
     this.populateGlassChillers([-1.9, 1.35]);
 
-    const coldGlow = new THREE.PointLight(0x6de3f2, 6.5, 5.5, 1.5);
-    coldGlow.position.set(7.5, 1.9, -0.3);
-    this.scene.add(coldGlow);
-
     this.addCollider(7.65, 8.95, -3.55, 3.0, 'fridge_bank');
 
     // Interactive Knocking Fridge Door target (Rule 06)
@@ -2348,28 +2636,16 @@ export class StoreWorld {
     this.scene.add(this.fridgeDoorPivot);
     this.registerInteractable({ id: 'fridge_door', object: this.fridgeDoorPivot, range: 2.9, kind: 'fridge_door' });
 
-    this.fridgeFingers = new THREE.Group();
-    this.fridgeFingers.position.set(7.7, 1.25, -0.58);
-    for (let i = 0; i < 4; i++) {
-      const f = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.03, 0.03),
-        new THREE.MeshStandardMaterial({ color: 0xcfd6d8, roughness: 0.7 })
-      );
-      f.position.set(-0.04, 0.08 - i * 0.055, 0);
-      this.fridgeFingers.add(f);
-    }
+    this.fridgeFingers = spawnProp('prop_fridge_frozen_hand');
+    this.fridgeFingers.position.set(7.67, 1.14, -0.58);
+    this.fridgeFingers.rotation.y = -Math.PI / 2;
     this.fridgeFingers.visible = false;
     this.scene.add(this.fridgeFingers);
 
     // Scare 2 Reflection Ghost
-    this.reflectionGhost = new THREE.Group();
+    this.reflectionGhost = spawnProp('prop_reflection_ghost');
     this.reflectionGhost.position.set(7.85, 0, 1.1);
-    const coat = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.34, 1.35, 10),
-      new THREE.MeshStandardMaterial({ color: 0x9e1c24, emissive: 0x3b080c, transparent: true, opacity: 0.75 })
-    );
-    coat.position.y = 0.75;
-    this.reflectionGhost.add(coat);
+    this.reflectionGhost.rotation.y = -Math.PI / 2;
     this.reflectionGhost.visible = false;
     this.scene.add(this.reflectionGhost);
 
@@ -2409,18 +2685,74 @@ export class StoreWorld {
 
   private populateGlassChillers(zCenters: number[]): void {
     // Wire shelves inside prop_glass_chiller sit at Y = 0.575, 0.975, 1.375, 1.775, X = 8.05..8.45
-    const canGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.145, 10);
-    const canMat = new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.26 });
-    const cartonGeo = new THREE.BoxGeometry(0.082, 0.19, 0.082);
-    const cartonMat = new THREE.MeshStandardMaterial({
-      map: createProductBoxAtlasTexture(),
-      roughness: 0.4,
-      metalness: 0.05,
+    const sodaGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.148, 12);
+    const sodaMat = new THREE.MeshStandardMaterial({
+      map: createDrinkWrapTexture({
+        brand: 'YUZU',
+        subtitle: 'SPARKLING',
+        bodyColor: '#2d7682',
+        bandColor: '#1b4f59',
+        accentColor: '#c9a646',
+      }),
+      roughness: 0.26,
+      metalness: 0.24,
     });
 
-    const canList: [number, number, number, number][] = [];
-    const cartonList: [number, number, number, number][] = [];
-    const drinkColors = [0x2ec4e6, 0x3eb868, 0xf29c2b, 0xd93838, 0x62422e, 0xe8eff2, 0x2864c9];
+    const coffeeCanGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.112, 12);
+    const coffeeCanMat = new THREE.MeshStandardMaterial({
+      map: createDrinkWrapTexture({
+        brand: 'ROAST',
+        subtitle: 'ESPRESSO',
+        bodyColor: '#2d201a',
+        bandColor: '#523424',
+        accentColor: '#c4914a',
+      }),
+      roughness: 0.30,
+      metalness: 0.22,
+    });
+
+    // Sculpted PET tea/water bottle profile via LatheGeometry
+    const bottlePts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.034, 0.0),
+      new THREE.Vector2(0.035, 0.115),
+      new THREE.Vector2(0.030, 0.145),
+      new THREE.Vector2(0.015, 0.175),
+      new THREE.Vector2(0.016, 0.195),
+      new THREE.Vector2(0.0, 0.195),
+    ];
+    const bottleGeo = new THREE.LatheGeometry(bottlePts, 12);
+    const bottleMat = new THREE.MeshStandardMaterial({
+      map: createDrinkWrapTexture({
+        brand: 'OOLONG',
+        subtitle: 'COLD BREW',
+        bodyColor: '#9abbc2',
+        bandColor: '#2f5c48',
+        accentColor: '#d9c68a',
+        metallicTop: false,
+      }),
+      roughness: 0.20,
+      metalness: 0.08,
+    });
+
+    const cartonGeo = new THREE.BoxGeometry(0.080, 0.198, 0.080);
+    const cartonMat = new THREE.MeshStandardMaterial({
+      map: createKonbiniPackTexture({
+        brand: 'FRESH',
+        subtitle: 'MILK & TEA',
+        baseColor: '#f2efe8',
+        bandColor: '#2f658c',
+        accentColor: '#69a2c4',
+        style: 'carton',
+      }),
+      roughness: 0.42,
+      metalness: 0.04,
+    });
+
+    const sodaList: [number, number, number][] = [];
+    const coffeeList: [number, number, number][] = [];
+    const bottleList: [number, number, number][] = [];
+    const cartonList: [number, number, number][] = [];
 
     for (const zc of zCenters) {
       // Hero .glb drink props on eye-level shelf (Y = 1.375) for close-up crispness
@@ -2437,47 +2769,47 @@ export class StoreWorld {
         this.scene.add(hp);
       }
 
-      // Instanced cans/bottles (shelves Y = 0.975 & 1.775) and cartons (shelf Y = 0.575)
+      // Varied textured beverage SKUs on wire shelves (Y = 0.575, 0.975, 1.375, 1.775)
       for (let i = 0; i < 18; i++) {
         const dz = zc - 1.3 + i * 0.152;
-        const c1 = drinkColors[i % drinkColors.length];
-        const c2 = drinkColors[(i + 3) % drinkColors.length];
-        canList.push([8.08, 0.975 + 0.073, dz, c1]);
-        canList.push([8.24, 0.975 + 0.073, dz, c1]);
-        canList.push([8.08, 1.775 + 0.073, dz, c2]);
-        cartonList.push([8.10, 0.575 + 0.095, dz, drinkColors[(i + 1) % drinkColors.length]]);
-        cartonList.push([8.26, 1.375 + 0.095, dz, drinkColors[(i + 4) % drinkColors.length]]);
+        if (i % 2 === 0) {
+          sodaList.push([8.08, 0.975 + 0.074, dz]);
+          sodaList.push([8.24, 0.975 + 0.074, dz]);
+        } else {
+          coffeeList.push([8.08, 0.975 + 0.056, dz]);
+          coffeeList.push([8.24, 0.975 + 0.056, dz]);
+        }
+        bottleList.push([8.08, 1.775, dz]);
+        cartonList.push([8.10, 0.575 + 0.099, dz]);
+        cartonList.push([8.26, 1.375 + 0.099, dz]);
       }
     }
 
     const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
 
-    const canInst = new THREE.InstancedMesh(canGeo, canMat, canList.length);
-    canList.forEach(([x, y, z, hex], idx) => {
-      dummy.position.set(x, y, z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      canInst.setMatrixAt(idx, dummy.matrix);
-      col.setHex(hex);
-      canInst.setColorAt(idx, col);
-    });
-    canInst.instanceMatrix.needsUpdate = true;
-    if (canInst.instanceColor) canInst.instanceColor.needsUpdate = true;
-    this.scene.add(canInst);
+    const spawnDrinkBatch = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      coords: [number, number, number][],
+      faceWest = false
+    ) => {
+      if (coords.length === 0) return;
+      const inst = new THREE.InstancedMesh(geo, mat, coords.length);
+      coords.forEach(([x, y, z], idx) => {
+        dummy.position.set(x, y, z);
+        dummy.rotation.set(0, faceWest ? -Math.PI / 2 : ((idx % 5) - 2) * 0.25, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
+    };
 
-    const cartonInst = new THREE.InstancedMesh(cartonGeo, cartonMat, cartonList.length);
-    cartonList.forEach(([x, y, z, hex], idx) => {
-      dummy.position.set(x, y, z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      cartonInst.setMatrixAt(idx, dummy.matrix);
-      col.setHex(hex);
-      cartonInst.setColorAt(idx, col);
-    });
-    cartonInst.instanceMatrix.needsUpdate = true;
-    if (cartonInst.instanceColor) cartonInst.instanceColor.needsUpdate = true;
-    this.scene.add(cartonInst);
+    spawnDrinkBatch(sodaGeo, sodaMat, sodaList, true);
+    spawnDrinkBatch(coffeeCanGeo, coffeeCanMat, coffeeList, true);
+    spawnDrinkBatch(bottleGeo, bottleMat, bottleList, true);
+    spawnDrinkBatch(cartonGeo, cartonMat, cartonList, true);
   }
 
   private buildStockRoom(): void {
@@ -2541,20 +2873,8 @@ export class StoreWorld {
     this.registerInteractable({ id: 'quarantine_cage', object: cage, range: 3.0, kind: 'quarantine_cage' });
 
     // Mop & Bucket
-    const mopGroup = new THREE.Group();
+    const mopGroup = spawnProp('prop_mop_bucket');
     mopGroup.position.set(-4.3, 0, -6.2);
-    const bucket = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.18, 0.36, 14),
-      new THREE.MeshStandardMaterial({ color: 0xd4b63c, roughness: 0.48 })
-    );
-    bucket.position.y = 0.18;
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 1.45, 8),
-      new THREE.MeshStandardMaterial({ color: 0xb0a899 })
-    );
-    pole.position.set(0.05, 0.78, 0);
-    pole.rotation.z = -0.14;
-    mopGroup.add(bucket, pole);
     this.scene.add(mopGroup);
     this.registerInteractable({ id: 'mop_bucket', object: mopGroup, range: 2.9, kind: 'mop_bucket' });
 
@@ -2623,14 +2943,11 @@ export class StoreWorld {
     this.scene.add(cctvGroup);
     this.registerInteractable({ id: 'cctv_desk', object: cctvGroup, range: 3.2, kind: 'cctv_desk' });
 
-    const fuse = new THREE.Mesh(
-      new THREE.BoxGeometry(0.58, 0.78, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0x455259, emissive: 0x552218, emissiveIntensity: 0.4 })
-    );
-    fuse.position.set(8.75, 1.5, -7.8);
-    fuse.rotation.y = -Math.PI / 2;
-    this.scene.add(fuse);
-    this.registerInteractable({ id: 'fuse_breaker', object: fuse, range: 2.9, kind: 'fuse_breaker' });
+    this.fuseBreakerProp = spawnProp('prop_fuse_breaker');
+    this.fuseBreakerProp.position.set(8.75, 1.17, -7.8);
+    this.fuseBreakerProp.rotation.y = -Math.PI / 2;
+    this.scene.add(this.fuseBreakerProp);
+    this.registerInteractable({ id: 'fuse_breaker', object: this.fuseBreakerProp, range: 2.9, kind: 'fuse_breaker' });
 
     const sensor = new THREE.Mesh(
       new THREE.BoxGeometry(0.4, 0.34, 0.14),
@@ -2741,10 +3058,10 @@ export class StoreWorld {
     farCurb.position.set(0, -0.015, 22.56);
     this.scene.add(farCurb);
 
-    // 4. Three Curved-Arm Streetlamps + Soft Volumetric Light Cones + Real PointLights
-    this.buildStreetlamp(-9.5, 13.3, 0, 0xffb85c, 13);
-    this.buildStreetlamp(1.5, 22.6, Math.PI, 0xa8ecff, 14);
-    this.buildStreetlamp(11.0, 22.6, Math.PI, 0xffbe68, 12);
+    // 4. Three Curved-Arm Streetlamps + Soft Volumetric Light Cones + Consolidated PointLights
+    this.buildStreetlamp(-9.5, 13.3, 0, 0xffb85c, 13, true);
+    this.buildStreetlamp(1.5, 22.6, Math.PI, 0xa8ecff, 14, true);
+    this.buildStreetlamp(11.0, 22.6, Math.PI, 0xffbe68, 12, false);
 
     // 5. Across-the-Street Covered Bus Stop Shelter, 2 Parked Sedans, Buildings & Swaying Storm Trees
     this.buildBusStopShelter(-4.8, 0.06, 23.45);
@@ -2877,7 +3194,8 @@ export class StoreWorld {
     z: number,
     ry: number,
     lightHex: number,
-    intensity: number
+    intensity: number,
+    withLight = true
   ): void {
     const grp = new THREE.Group();
     grp.position.set(x, 0, z);
@@ -2966,10 +3284,12 @@ export class StoreWorld {
     groundPool.rotation.x = -Math.PI / 2;
     groundPool.position.set(0, -0.078, 1.25);
 
-    const ptLight = new THREE.PointLight(lightHex, intensity, 17, 1.55);
-    ptLight.position.set(0, 4.35, 1.25);
-
-    grp.add(base, shaft, arm, head, bulb, cone, groundPool, ptLight);
+    grp.add(base, shaft, arm, head, bulb, cone, groundPool);
+    if (withLight) {
+      const ptLight = new THREE.PointLight(lightHex, intensity, 17, 1.55);
+      ptLight.position.set(0, 4.35, 1.25);
+      grp.add(ptLight);
+    }
     this.scene.add(grp);
   }
 
@@ -3117,41 +3437,9 @@ export class StoreWorld {
 
   private buildLightningWatcherAndStormSky(): void {
     // Tall motionless hooded raincoat entity across the wet street (-2.3, 0, 21.6), ~2.12m tall
-    this.lightningSilhouette = new THREE.Group();
-    this.lightningSilhouette.position.set(-2.3, -0.06, 21.6);
-
-    const watcherMat = new THREE.MeshStandardMaterial({
-      color: 0x020407,
-      roughness: 0.96,
-      metalness: 0.02,
-    });
-
-    const legGeo = new THREE.CylinderGeometry(0.068, 0.06, 0.48, 8);
-    const legL = new THREE.Mesh(legGeo, watcherMat);
-    legL.position.set(-0.11, 0.24, 0);
-    const legR = new THREE.Mesh(legGeo, watcherMat);
-    legR.position.set(0.11, 0.24, 0);
-
-    const coatBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 1.36, 12), watcherMat);
-    coatBody.position.set(0, 1.04, 0);
-
-    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.24), watcherMat);
-    shoulders.position.set(0, 1.62, 0);
-
-    const armGeo = new THREE.CylinderGeometry(0.062, 0.05, 0.78, 8);
-    const armL = new THREE.Mesh(armGeo, watcherMat);
-    armL.position.set(-0.27, 1.28, 0);
-    armL.rotation.z = 0.08;
-    const armR = new THREE.Mesh(armGeo, watcherMat);
-    armR.position.set(0.27, 1.28, 0);
-    armR.rotation.z = -0.08;
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), watcherMat);
-    head.position.set(0, 1.84, 0.02);
-    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.195, 0.42, 12), watcherMat);
-    hood.position.set(0, 1.98, -0.01);
-
-    this.lightningSilhouette.add(legL, legR, coatBody, shoulders, armL, armR, head, hood);
+    this.lightningSilhouette = spawnProp('prop_lightning_watcher');
+    this.lightningSilhouette.position.set(-2.3, 0, 21.6);
+    this.lightningSilhouette.rotation.y = Math.PI;
     this.scene.add(this.lightningSilhouette);
 
     // Exterior storm lightning PointLight + distant horizon & street-mist flash backdrops
@@ -3270,20 +3558,108 @@ export class StoreWorld {
   }
 
   // =========================================================================
-  // VISUAL STATE UPDATERS (V1 + V2 KOPDES + V3 IMMERSION)
+  // VISUAL STATE UPDATERS (V1 + V2 KOPDES + V3 IMMERSION + V5 HORROR PROPS)
   // =========================================================================
-  public setCounterOrderVisuals(showBasket: boolean, paymentKind: 'none' | 'cash' | 'leaf', baggedRatio = 0): void {
-    this.counterBasketGroup.visible = showBasket;
+  public setCounterPaymentVisual(paymentKind: CounterPaymentKind): void {
+    this.currentPaymentKind = paymentKind;
     this.cashTrayGroup.visible = paymentKind !== 'none';
     this.cashNotesMesh.visible = paymentKind === 'cash';
-    this.leafMoneyMesh.visible = paymentKind === 'leaf';
+    const isAnyLeaf = paymentKind === 'leaf' || paymentKind === 'blood_leaf';
+    this.leafMoneyMesh.visible = isAnyLeaf;
+    this.applyLeafMoneyShaderState(this.uvHighlightState.uvOn, isAnyLeaf);
+    this.uvCashGlowMesh.visible = this.uvHighlightState.uvOn && paymentKind === 'cash';
+  }
+
+  public setCounterOrderVisuals(
+    showBasket: boolean,
+    paymentKind: CounterPaymentKind,
+    baggedRatio = 0
+  ): void {
+    this.counterBasketGroup.visible = showBasket;
+    if (!showBasket) {
+      this.counterWetClumpProp.visible = false;
+    } else if (this.counterWetClumpProp.visible) {
+      this.counterWetClumpProp.position.y = 1.042;
+    }
+    this.setCounterPaymentVisual(paymentKind);
     const s = 0.72 + baggedRatio * 0.42;
     this.plasticBagGroup.scale.set(s, s, s);
   }
 
-  public setUvCashHighlight(uvOn: boolean, isLeaf: boolean): void {
-    this.uvCashGlowMesh.visible = uvOn && this.cashNotesMesh.visible && !isLeaf;
-    this.uvLeafGlowMesh.visible = uvOn && this.leafMoneyMesh.visible && isLeaf;
+  private applyLeafMoneyShaderState(uvOn: boolean, isLeaf: boolean): void {
+    const isBloodVariant = this.currentPaymentKind === 'blood_leaf';
+    this.leafMoneyMesh.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      let replaced = false;
+      const nextMats = mats.map((mat) => {
+        if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
+        if (mat.name !== 'SpiritVeins') return mat;
+        let targetMat = mat;
+        if (!targetMat.userData.clonedForUv) {
+          targetMat = targetMat.clone();
+          targetMat.userData.clonedForUv = true;
+          replaced = true;
+        }
+        if (uvOn && isLeaf) {
+          targetMat.emissive.setHex(isBloodVariant ? 0xe01c88 : 0xc91868);
+          targetMat.emissiveIntensity = isBloodVariant ? 8.5 : 6.8;
+        } else if (isBloodVariant) {
+          targetMat.emissive.setHex(0x62081f);
+          targetMat.emissiveIntensity = 1.45;
+        } else {
+          targetMat.emissive.setHex(0x1f0309);
+          targetMat.emissiveIntensity = 0.38;
+        }
+        return targetMat;
+      });
+      if (replaced) {
+        child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
+      }
+    });
+  }
+
+  public setUvCashHighlight(uvOn: boolean, isLeaf?: boolean): void {
+    const effectiveIsLeaf =
+      typeof isLeaf === 'boolean'
+        ? isLeaf
+        : this.currentPaymentKind === 'leaf' || this.currentPaymentKind === 'blood_leaf';
+    this.uvHighlightState = { uvOn, isLeaf: effectiveIsLeaf };
+    this.uvCashGlowMesh.visible = uvOn && this.cashNotesMesh.visible && !effectiveIsLeaf;
+    this.applyLeafMoneyShaderState(uvOn, effectiveIsLeaf);
+  }
+
+  public setCounterWetClumpVisible(visible: boolean): void {
+    this.counterWetClumpProp.visible = visible;
+    this.counterWetClumpProp.position.y = this.counterBasketGroup.visible ? 1.042 : 1.024;
+  }
+
+  public setBlackoutFlashlightTaken(taken: boolean): void {
+    this.blackoutFlashlightTaken = taken;
+    if (this.blackoutFlashlightProp) {
+      this.blackoutFlashlightProp.visible = !taken;
+    }
+  }
+
+  public isBlackoutFlashlightTaken(): boolean {
+    return this.blackoutFlashlightTaken;
+  }
+
+  public setMidShiftBlackout(active: boolean): void {
+    this.midShiftBlackoutActive = active;
+    if (!active) {
+      this.stockLight.intensity = this.stockLightDesiredOn ? 8.2 : 0.35;
+    } else {
+      this.stockLight.intensity = 0.26;
+    }
+  }
+
+  public isMidShiftBlackout(): boolean {
+    return this.midShiftBlackoutActive;
+  }
+
+  public spawnCursedMask(variant: CursedMaskVariant): THREE.Group {
+    return spawnCursedMaskSubmesh(variant);
   }
 
   public flipMaintenancePlacard(up: boolean): void {
@@ -3312,7 +3688,8 @@ export class StoreWorld {
   }
 
   public setRadioActive(active: boolean): void {
-    this.radioDialLight.intensity = active ? 2.8 : 0;
+    if (this.radioDialLight) this.radioDialLight.intensity = active ? 2.8 : 0;
+    if (this.radioDialMat) this.radioDialMat.emissiveIntensity = active ? 1.8 : 0;
   }
 
   public setFlyingAnomaly(active: boolean): void {
@@ -3389,7 +3766,8 @@ export class StoreWorld {
   }
 
   public setStockLight(on: boolean): void {
-    this.stockLight.intensity = on ? 6.2 : 0.28;
+    this.stockLightDesiredOn = on;
+    this.stockLight.intensity = this.midShiftBlackoutActive ? 0.26 : on ? 8.2 : 0.35;
   }
 
   public setAnomalyPresent(active: boolean): void {
@@ -3568,15 +3946,42 @@ export class StoreWorld {
       this.lightningMistMat.opacity = 0;
     }
 
-    this.hemiLight.intensity = this.lockdownMode ? 0.14 : 0.28;
-    this.counterSpotLight.intensity = this.lockdownMode ? 2.6 : 11.0;
+    this.counterCctvMaterial.uniforms.uTime.value = elapsed;
 
-    for (let i = 0; i < this.ceilingLights.length; i++) {
+    // Smoothly animate BreakerLever inside prop_fuse_breaker when tripped (mid-shift blackout or lockdown)
+    const targetBreakerTripped = this.midShiftBlackoutActive || this.lockdownMode ? 1 : 0;
+    this.breakerLeverAmount += (targetBreakerTripped - this.breakerLeverAmount) * Math.min(1, dt * 8);
+    if (this.fuseBreakerProp) {
+      const lever = this.fuseBreakerProp.getObjectByName('BreakerLever');
+      if (lever) {
+        lever.rotation.x = this.breakerLeverAmount * 0.96;
+      }
+    }
+
+    // Keep UV vein fluorescence synced even if leaf GLB finished async loading after setUvCashHighlight
+    if (this.leafMoneyMesh && this.leafMoneyMesh.visible) {
+      this.applyLeafMoneyShaderState(this.uvHighlightState.uvOn, this.uvHighlightState.isLeaf);
+    }
+
+    if (this.midShiftBlackoutActive) {
+      this.hemiLight.intensity = 0.095;
+      this.counterSpotLight.intensity = 1.15;
+    } else {
+      this.hemiLight.intensity = this.lockdownMode ? 0.22 : 0.44;
+      this.counterSpotLight.intensity = this.lockdownMode ? 3.2 : 14.5;
+    }
+
+    for (let i = 0; i < this.ceilingPanels.length; i++) {
       const baseMult = this.ceilingBaseMultipliers[i] ?? 1.0;
       let mult = baseMult;
       let flickered = false;
 
-      if (this.lockdownMode) {
+      if (this.midShiftBlackoutActive) {
+        const dyingSpark =
+          !reducedIntensity && i === 1 && Math.sin(elapsed * 17.3) > 0.94 ? 0.14 : 0.035;
+        mult = baseMult * dyingSpark;
+        flickered = true;
+      } else if (this.lockdownMode) {
         mult = baseMult * (reducedIntensity ? 0.45 : Math.sin(elapsed * 2.2 + i * 1.5) > 0 ? 0.85 : 0.18);
       } else if (i === 4 && this.anomalyPresent && !reducedIntensity) {
         // Aisle 2 unstable fluorescent ballast stutter when an anomaly is inside the store
@@ -3594,14 +3999,24 @@ export class StoreWorld {
         mult = baseMult * 0.58;
       }
 
-      this.ceilingLights[i].intensity = 15 * mult;
+      const panelLight = this.ceilingLightForPanel[i];
+      if (panelLight) {
+        panelLight.intensity = 18.5 * mult;
+      }
       this.ceilingPanels[i].emissiveIntensity = 1.45 * mult;
-      this.ceilingPanels[i].emissive.setHex(flickered ? 0x6cd8eb : 0x9ceef7);
+      this.ceilingPanels[i].emissive.setHex(
+        this.midShiftBlackoutActive ? 0x244652 : flickered ? 0x6cd8eb : 0x9ceef7
+      );
     }
 
     for (const em of this.emergencyLights) {
-      if (!this.emergencyPulse) em.intensity = 0;
-      else em.intensity = reducedIntensity ? 4.5 + Math.sin(elapsed * 1.6) * 1.2 : 6 + Math.sin(elapsed * 5.2) * 5;
+      if (this.midShiftBlackoutActive && !this.emergencyPulse) {
+        em.intensity = 1.65;
+      } else if (!this.emergencyPulse) {
+        em.intensity = 0;
+      } else {
+        em.intensity = reducedIntensity ? 4.5 + Math.sin(elapsed * 1.6) * 1.2 : 6 + Math.sin(elapsed * 5.2) * 5;
+      }
     }
   }
 }

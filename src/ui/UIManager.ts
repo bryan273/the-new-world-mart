@@ -13,11 +13,40 @@ import {
   ALL_V2_ENDINGS,
   EndingId,
   formatShiftClock,
+  getHighestUnlockedShift,
   getUnlockedEndings,
   recordUnlockedEnding,
   ShiftSnapshot,
   V2EndingCode,
 } from '../core/ShiftState';
+
+export type JumpscareFxState = 'none' | 'silence' | 'lunge' | 'peak' | 'blackout';
+
+const ASSIST_MODE_STORAGE_KEY = 'pm_assist_mode_v5';
+
+export function getChangeOptionsForCheckout(
+  expectedChange: number,
+  customOptions?: number[]
+): number[] {
+  if (customOptions && customOptions.length === 4) {
+    return [...customOptions];
+  }
+  const target = Math.max(0, Math.round(expectedChange));
+  if (target <= 10 && target % 5 === 0) {
+    return [0, 5, 10, 15];
+  }
+  const step = target % 5 === 0 ? 5 : 2;
+  let start = target - step * 2;
+  if (start < 0) {
+    start = target % step;
+  }
+  const opts = [start, start + step, start + step * 2, start + step * 3];
+  if (!opts.includes(target)) {
+    opts[2] = target;
+    opts.sort((a, b) => a - b);
+  }
+  return opts;
+}
 
 export interface ChoicePromptData {
   title: string;
@@ -54,6 +83,8 @@ export interface UIActions {
   onOverlayStateChange: (open: boolean) => void;
   onVirtualJoystick: (x: number, y: number, sprint: boolean) => void;
   onUserGesture: () => void;
+  onSelectShift?: (shiftNumber: number) => void;
+  onToggleAssistMode?: (enabled: boolean) => void;
 }
 
 export interface CheckoutHudInfo {
@@ -64,6 +95,7 @@ export interface CheckoutHudInfo {
   totalPrice: number;
   tenderedCash: number;
   expectedChange: number;
+  changeOptions?: number[];
 }
 
 export class UIManager {
@@ -73,6 +105,7 @@ export class UIManager {
   // Persistent DOM layers
   private vignetteEl!: HTMLDivElement;
   private uvGlowEl!: HTMLDivElement;
+  private jumpscareFxEl!: HTMLDivElement;
   private hudLayer!: HTMLDivElement;
   private clockEl!: HTMLDivElement;
   private statsRowEl!: HTMLDivElement;
@@ -121,10 +154,14 @@ export class UIManager {
   private subtitleTimer: number | null = null;
   private introTimers: number[] = [];
   private pointerLocked = false;
+  private selectedShiftNumber = 1;
+  private assistModeEnabled = false;
+  private jumpscareHudHidden = false;
 
   constructor(root: HTMLElement, actions: UIActions) {
     this.root = root;
     this.actions = actions;
+    this.assistModeEnabled = this.readStoredAssistMode();
     this.buildBaseLayers();
 
     onLocaleChange(() => this.refreshCurrentView());
@@ -146,6 +183,68 @@ export class UIManager {
   private toggleQuickLang(): void {
     const next: LocaleCode = getLocale() === 'zh' ? 'en' : 'zh';
     setLocale(next);
+  }
+
+  private readStoredAssistMode(): boolean {
+    try {
+      return localStorage.getItem(ASSIST_MODE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  public isAssistModeEnabled(): boolean {
+    return Boolean(this.assistModeEnabled || this.lastSnapshot?.assistMode);
+  }
+
+  public setAssistModeEnabled(enabled: boolean): void {
+    this.assistModeEnabled = enabled;
+    if (this.lastSnapshot) {
+      this.lastSnapshot.assistMode = enabled;
+    }
+    try {
+      localStorage.setItem(ASSIST_MODE_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {
+      // Ignore storage access errors
+    }
+    this.lastPinboardSignature = '';
+    this.actions.onToggleAssistMode?.(enabled);
+  }
+
+  public getSelectedShift(): number {
+    return this.selectedShiftNumber;
+  }
+
+  public setSelectedShift(shiftNumber: number): void {
+    const unlocked = getHighestUnlockedShift();
+    this.selectedShiftNumber = Math.max(1, Math.min(unlocked, Math.floor(shiftNumber || 1)));
+  }
+
+  public setJumpscareFx(
+    state: JumpscareFxState,
+    intensity = 1,
+    reducedIntensity = false
+  ): void {
+    if (!this.jumpscareFxEl) return;
+    const clamped = Math.max(0, Math.min(1.5, intensity));
+    this.jumpscareFxEl.className = `jumpscare-fx-layer state-${state}${
+      reducedIntensity ? ' reduced-intensity' : ''
+    }`;
+    this.jumpscareFxEl.style.setProperty('--js-intensity', clamped.toFixed(3));
+  }
+
+  public setJumpscareHudHidden(hidden: boolean): void {
+    this.jumpscareHudHidden = hidden;
+    this.hudLayer.classList.toggle('jumpscare-hud-hidden', hidden);
+    if (hidden) {
+      this.uvGlowEl.classList.add('hidden');
+      this.waypointEl.classList.add('hidden');
+      this.pointerLockHintEl.classList.add('hidden');
+    } else {
+      this.uvGlowEl.classList.toggle('hidden', !this.lastSnapshot?.uvLightOn);
+      this.applySettingsToUi();
+      this.updatePointerLockHint();
+    }
   }
 
   private buildBaseLayers(): void {
@@ -240,6 +339,7 @@ export class UIManager {
 
     this.subtitleEl = document.createElement('div');
     this.subtitleEl.className = 'subtitle-bar hidden';
+    this.subtitleEl.id = 'subtitle-box';
 
     // V4.0 Rules-Horror Counter Quickbar: [V] UV Light, [R] Polite Refusal, [H] Hide Cabinet
     this.quickbarEl = document.createElement('div');
@@ -297,6 +397,7 @@ export class UIManager {
     touchActions.className = 'touch-actions';
     this.touchInteractBtn = document.createElement('button');
     this.touchInteractBtn.className = 'touch-action-big';
+    this.touchInteractBtn.id = 'btn-touch-interact';
     this.touchInteractBtn.addEventListener('click', () => {
       this.actions.onUserGesture();
       this.actions.onInteract();
@@ -312,7 +413,7 @@ export class UIManager {
       this.actions.onDrop();
     });
     const uvTouchBtn = document.createElement('button');
-    uvTouchBtn.className = 'touch-action-small';
+    uvTouchBtn.className = 'touch-action-small hidden';
     uvTouchBtn.id = 'btn-touch-uv';
     uvTouchBtn.addEventListener('click', () => {
       this.actions.onUserGesture();
@@ -350,6 +451,16 @@ export class UIManager {
     // Modal Host
     this.modalHost = document.createElement('div');
     this.root.appendChild(this.modalHost);
+
+    // Persistent Full-Screen GPU Jumpscare FX & Hard Blackout Layer (above HUD, below Ending/Modals)
+    this.jumpscareFxEl = document.createElement('div');
+    this.jumpscareFxEl.className = 'jumpscare-fx-layer state-none';
+    this.jumpscareFxEl.id = 'jumpscare-fx-layer';
+    this.jumpscareFxEl.innerHTML = `
+      <div class="jumpscare-scanlines"></div>
+      <div class="jumpscare-chroma-ring"></div>
+    `;
+    this.root.appendChild(this.jumpscareFxEl);
 
     // Portrait Orientation Blocker
     this.portraitOverlay = document.createElement('div');
@@ -414,6 +525,10 @@ export class UIManager {
   }
 
   private updatePointerLockHint(): void {
+    if (this.jumpscareHudHidden) {
+      this.pointerLockHintEl.classList.add('hidden');
+      return;
+    }
     const isCoarse =
       window.matchMedia('(pointer: coarse)').matches ||
       (window.innerWidth <= 960 && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
@@ -433,7 +548,7 @@ export class UIManager {
     dirGlyph = 'v',
     offscreen = false
   ): void {
-    if (!visible || this.activeModal !== 'none') {
+    if (!visible || this.activeModal !== 'none' || this.jumpscareHudHidden) {
       this.waypointEl.classList.add('hidden');
       return;
     }
@@ -450,6 +565,12 @@ export class UIManager {
     const show = snapshot.rulesPinned || snapshot.chapter !== 'tutorial';
     this.pinboardEl.classList.toggle('hidden', !show);
     if (!show) return;
+
+    const allowPinboardGlow =
+      (snapshot.shiftNumber ?? 1) <= 1 ||
+      snapshot.assistMode === true ||
+      this.assistModeEnabled;
+    const shownTellIdx = allowPinboardGlow ? activeTellIdx : -1;
 
     const d = getDict();
     const rules = d.v4.pinboardRules;
@@ -469,7 +590,7 @@ export class UIManager {
         ${rules
           .map(
             (r, i) => `
-          <div class="pinboard-item ${i === activeTellIdx ? 'glow-active' : ''}">
+          <div class="pinboard-item ${i === shownTellIdx ? 'glow-active' : ''}">
             <div class="pinboard-item-line"><span class="pinboard-num">0${i + 1}</span><span>${r.short}</span></div>
             ${this.pinboardExpanded ? `<div class="pinboard-detail">${r.detail}</div>` : ''}
           </div>
@@ -535,9 +656,18 @@ export class UIManager {
     const isCoarse =
       window.matchMedia('(pointer: coarse)').matches ||
       (window.innerWidth <= 960 && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
-    const showTouch = s.touchMode === 'on' || (s.touchMode === 'auto' && isCoarse);
+    const showTouch =
+      !this.jumpscareHudHidden && (s.touchMode === 'on' || (s.touchMode === 'auto' && isCoarse));
     this.touchLayer.classList.toggle('hidden', !showTouch);
     this.hudLayer.classList.toggle('touch-active', showTouch);
+
+    // Guarantee #btn-touch-uv stays hidden whenever .counter-quickbar #btn-uv-light is present
+    const quickUvBtn = this.quickbarEl?.querySelector('#btn-uv-light');
+    const touchUvBtn = this.touchLayer?.querySelector('#btn-touch-uv');
+    if (touchUvBtn && quickUvBtn) {
+      touchUvBtn.classList.add('hidden');
+    }
+
     this.updatePointerLockHint();
   }
 
@@ -592,14 +722,18 @@ export class UIManager {
       this.stealthVignetteEl.classList.remove('holding', 'critical');
     }
 
-    // 3-Strike Pips + Shift Wage (only rebuild DOM when values change!)
-    const statsSig = `${getLocale()}|${snapshot.strikes}|${snapshot.wagesEarned.toFixed(2)}`;
+    // Strike Pips + Shift Wage (only rebuild DOM when values change!)
+    const maxStrikes = Math.max(1, snapshot.maxStrikes || 3);
+    const shiftNum = snapshot.shiftNumber ?? 1;
+    const statsSig = `${getLocale()}|${shiftNum}|${snapshot.strikes}|${maxStrikes}|${snapshot.wagesEarned.toFixed(2)}`;
     if (statsSig !== this.lastStatsSig) {
       this.lastStatsSig = statsSig;
-      const pips = [0, 1, 2]
+      const pips = Array.from({ length: maxStrikes }, (_, i) => i)
         .map((i) => `<span class="strike-pip ${i < snapshot.strikes ? 'hit' : ''}"></span>`)
         .join('');
+      const shiftTag = shiftNum > 5 ? `${d.v5.overtimeTag} ${shiftNum}` : `S${shiftNum}`;
       this.statsRowEl.innerHTML = `
+        <span class="hud-shift-badge">${shiftTag}</span>
         <span>${d.v2.hud.strikes}: <span class="strike-pips">${pips}</span></span>
         <span class="hud-wage">${d.v2.hud.wage}: $${snapshot.wagesEarned.toFixed(2)}</span>
       `;
@@ -616,10 +750,14 @@ export class UIManager {
       hidBtn.textContent = snapshot.playerHiding ? d.v4.exitCabinetBtn : d.v4.hideCabinetBtn;
     }
 
-    this.uvGlowEl.classList.toggle('hidden', !snapshot.uvLightOn);
+    this.uvGlowEl.classList.toggle('hidden', !snapshot.uvLightOn || this.jumpscareHudHidden);
 
     // Re-render always-on HUD Rule Pinboard only when state changes
-    const pinSig = `${getLocale()}|${snapshot.rulesPinned}|${snapshot.chapter}|${snapshot.uvLightOn}|${snapshot.fakeRule6Active}|${snapshot.fakeRule6Crossed}|${activeTellIdx}|${this.pinboardExpanded}`;
+    const allowPinboardGlow =
+      (snapshot.shiftNumber ?? 1) <= 1 ||
+      snapshot.assistMode === true ||
+      this.assistModeEnabled;
+    const pinSig = `${getLocale()}|${snapshot.shiftNumber ?? 1}|${allowPinboardGlow}|${snapshot.rulesPinned}|${snapshot.chapter}|${snapshot.uvLightOn}|${snapshot.fakeRule6Active}|${snapshot.fakeRule6Crossed}|${activeTellIdx}|${this.pinboardExpanded}`;
     if (pinSig !== this.lastPinboardSignature) {
       this.lastPinboardSignature = pinSig;
       this.renderRulePinboard(snapshot, activeTellIdx);
@@ -677,26 +815,41 @@ export class UIManager {
       this.lastCheckoutTrackerSig = '';
     }
 
-    // Register Change / Hand-Bag Strip (with EXPLICIT Total / Paid / Change Due math!)
+    // Register Change / Hand-Bag Strip (with EXPLICIT Total / Paid / Change Due math + Dynamic 4-Option Strip!)
     if (checkoutMode === 'change') {
       this.changeStripEl.classList.remove('hidden');
-      const isZh = getLocale() === 'zh';
+      const curLoc = getLocale();
       const tot = checkoutInfo ? checkoutInfo.totalPrice : 0;
       const paid = checkoutInfo ? checkoutInfo.tenderedCash : 0;
       const due = checkoutInfo ? checkoutInfo.expectedChange : 0;
-      const chgSig = `change|${isZh}|${tot}|${paid}|${due}`;
+      const options = getChangeOptionsForCheckout(due, checkoutInfo?.changeOptions);
+      const chgSig = `change|${curLoc}|${tot}|${paid}|${due}|${options.join(',')}`;
       if (this.lastChangeSig !== chgSig) {
         this.lastChangeSig = chgSig;
-        const mathBanner = isZh
-          ? `应付总额: <b>$${tot.toFixed(2)}</b> · 客人实付: <b>$${paid.toFixed(2)}</b> · 应找零: <b class="chg-due">$${due.toFixed(2)}</b>`
-          : `Total: <b>$${tot.toFixed(2)}</b> · Paid: <b>$${paid.toFixed(2)}</b> · Change Due: <b class="chg-due">$${due.toFixed(2)}</b>`;
+        const mathBanner =
+          curLoc === 'zh'
+            ? `应付总额: <b>$${tot.toFixed(2)}</b> · 客人实付: <b>$${paid.toFixed(2)}</b> · 应找零: <b class="chg-due">$${due.toFixed(2)}</b>`
+            : curLoc === 'id'
+              ? `Total: <b>$${tot.toFixed(2)}</b> · Bayar: <b>$${paid.toFixed(2)}</b> · Kembali: <b class="chg-due">$${due.toFixed(2)}</b>`
+              : curLoc === 'vi'
+                ? `Tổng: <b>$${tot.toFixed(2)}</b> · Khách đưa: <b>$${paid.toFixed(2)}</b> · Tiền thối: <b class="chg-due">$${due.toFixed(2)}</b>`
+                : `Total: <b>$${tot.toFixed(2)}</b> · Paid: <b>$${paid.toFixed(2)}</b> · Change Due: <b class="chg-due">$${due.toFixed(2)}</b>`;
+        const optionBtnsHtml = options
+          .map((amt, idx) => {
+            const label =
+              amt === 0
+                ? d.v5.changeExactZero
+                : d.v5.changeAmountFmt
+                    .replace('${amount}', () => `$${amt}`)
+                    .replace('{amount}', () => String(amt));
+            return `<button class="hud-btn" data-chg="${amt}">[${idx + 1}] ${label}</button>`;
+          })
+          .join('');
         this.changeStripEl.innerHTML = `
           <div class="change-math-row">${mathBanner}</div>
           <div class="change-btns-row">
             <span class="change-prompt-lbl">${d.v2.hud.selectChange}</span>
-            <button class="hud-btn" data-chg="0">[1] ${d.v2.hud.exactBtn}</button>
-            <button class="hud-btn" data-chg="5">[2] ${d.v2.hud.change5Btn}</button>
-            <button class="hud-btn" data-chg="10">[3] ${d.v2.hud.change10Btn}</button>
+            ${optionBtnsHtml}
           </div>
         `;
         this.changeStripEl.querySelectorAll('[data-chg]').forEach((el) => {
@@ -800,16 +953,63 @@ export class UIManager {
     this.updatePointerLockHint();
   }
 
+  private getShiftDisplayTitle(shiftNum: number): string {
+    const d = getDict();
+    if (shiftNum === 1) return d.v5.shiftNames.shift1;
+    if (shiftNum === 2) return d.v5.shiftNames.shift2;
+    if (shiftNum === 3) return d.v5.shiftNames.shift3;
+    if (shiftNum === 4) return d.v5.shiftNames.shift4;
+    if (shiftNum === 5) return d.v5.shiftNames.shift5;
+    return `${d.v5.shiftNames.overtime} #${shiftNum}`;
+  }
+
   public showTitle(hasCheckpoint: boolean): void {
     this.hasCheckpoint = hasCheckpoint;
     this.activeModal = 'title';
     this.setHudVisible(false);
     this.actions.onOverlayStateChange(true);
     const d = getDict();
+    const curLoc = getLocale();
+    const highestUnlocked = getHighestUnlockedShift();
+    if (this.selectedShiftNumber > highestUnlocked) {
+      this.selectedShiftNumber = highestUnlocked;
+    }
+
+    const clerkRoleLine =
+      curLoc === 'zh'
+        ? '14号夜班店员 · 林默 · 00:00 - 06:00'
+        : curLoc === 'id'
+          ? 'KASIR #14 · LIN MO · 00:00 - 06:00'
+          : curLoc === 'vi'
+            ? 'THU NGÂN #14 · LIN MO · 00:00 - 06:00'
+            : 'CLERK #14 · LIN MO · 00:00 - 06:00';
+
+    const shiftPillsHtml = Array.from({ length: 10 }, (_, idx) => idx + 1)
+      .map((s) => {
+        const unlocked = s <= highestUnlocked;
+        const active = s === this.selectedShiftNumber;
+        const tag = s <= 5 ? `S${s}` : `${d.v5.overtimeTag}${s}`;
+        return `<button type="button" class="shift-pill ${active ? 'active' : ''} ${
+          unlocked ? 'unlocked' : 'locked'
+        }" data-shift="${s}" ${unlocked ? '' : 'disabled'} title="${
+          unlocked ? this.getShiftDisplayTitle(s) : d.v5.lockedTag
+        }">${tag}</button>`;
+      })
+      .join('');
+
+    const localeChipsHtml = (['zh', 'en', 'id'] as LocaleCode[])
+      .map((code) => {
+        const shortLabel = code === 'zh' ? '中文' : code.toUpperCase();
+        return `<button type="button" class="lang-chip-mini ${
+          curLoc === code ? 'active' : ''
+        }" data-title-lang="${code}">${shortLabel}</button>`;
+      })
+      .join('');
 
     this.modalHost.innerHTML = `
       <div class="title-top-controls">
         <button class="lang-quick-pill" id="btn-title-quick-lang">${this.renderQuickLangToggleHtml()}</button>
+        <div class="title-lang-chips" id="title-lang-chips">${localeChipsHtml}</div>
         <button class="hud-btn" id="btn-fullscreen-title">${this.isFullscreen() ? d.v4.exitFullscreenBtn : d.v4.fullscreenBtn}</button>
       </div>
       <div class="title-screen" id="title-screen">
@@ -817,18 +1017,25 @@ export class UIManager {
           ${getPenguinEmblemSvg(46)}
           <div>
             <div class="title-eyebrow" style="margin-bottom:2px">${d.v4.branchTag}</div>
-            <div style="font-size:12px;color:var(--gold);font-weight:700">${getLocale() === 'zh' ? '14号夜班店员 · 林默 · 00:00 - 06:00' : 'CLERK #14 · LIN MO · 00:00 - 06:00'}</div>
+            <div style="font-size:12px;color:var(--gold);font-weight:700">${clerkRoleLine}</div>
           </div>
         </div>
         <h1 class="title-main">${d.titleScreen.title}</h1>
         <p class="title-sub">${d.titleScreen.subtitle}</p>
+        <div class="shift-selector-bar" id="title-shift-selector">
+          <div class="shift-selector-header">
+            <span class="shift-selector-lbl">${d.v5.shiftSelectLabel}</span>
+            <span class="shift-selector-active-name">${this.getShiftDisplayTitle(this.selectedShiftNumber)}</span>
+          </div>
+          <div class="shift-selector-pills">${shiftPillsHtml}</div>
+        </div>
         <div class="title-actions">
           <button class="btn btn-primary" id="btn-play">${d.titleScreen.play}</button>
           ${hasCheckpoint ? `<button class="btn" id="btn-continue">${d.titleScreen.continueShift}</button>` : ''}
-          <button class="btn" id="btn-endings-gallery">${d.v2.hud.endingsBtn} (${getUnlockedEndings().length}/10)</button>
+          <button class="btn" id="btn-endings-gallery">${d.v2.hud.endingsBtn} (${getUnlockedEndings().length}/${ALL_V2_ENDINGS.length})</button>
           <button class="btn" id="btn-settings">${d.titleScreen.settings}</button>
         </div>
-        <p style="margin-top:12px;font-size:12px;color:var(--muted)">${d.titleScreen.controlsHint}</p>
+        <p class="title-controls-hint">${d.titleScreen.controlsHint}</p>
       </div>
     `;
 
@@ -836,12 +1043,30 @@ export class UIManager {
       this.actions.onUserGesture();
       this.toggleQuickLang();
     });
+    this.modalHost.querySelectorAll('[data-title-lang]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.actions.onUserGesture();
+        const lang = el.getAttribute('data-title-lang') as LocaleCode;
+        setLocale(lang);
+      });
+    });
+    this.modalHost.querySelectorAll('[data-shift]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.actions.onUserGesture();
+        const s = Number(el.getAttribute('data-shift'));
+        if (!Number.isFinite(s) || s > highestUnlocked) return;
+        this.selectedShiftNumber = s;
+        this.actions.onSelectShift?.(s);
+        this.showTitle(this.hasCheckpoint);
+      });
+    });
     this.modalHost.querySelector('#btn-fullscreen-title')?.addEventListener('click', () => {
       this.actions.onUserGesture();
       this.actions.onToggleFullscreen();
     });
     this.modalHost.querySelector('#btn-play')?.addEventListener('click', () => {
       this.actions.onUserGesture();
+      this.actions.onSelectShift?.(this.selectedShiftNumber);
       this.actions.onStartNewShift();
     });
     this.modalHost.querySelector('#btn-continue')?.addEventListener('click', () => {
@@ -989,6 +1214,10 @@ export class UIManager {
                 </select>
               </div>
               <div class="setting-row"><label for="ctrl-reduced">${d.settings.reducedIntensity}</label><input type="checkbox" id="ctrl-reduced" ${s.reducedIntensity ? 'checked' : ''} /></div>
+              <div class="setting-row" title="${d.v5.assistModeDesc}">
+                <label for="ctrl-assist">${d.v5.assistMode}</label>
+                <input type="checkbox" id="ctrl-assist" ${this.isAssistModeEnabled() ? 'checked' : ''} />
+              </div>
             </div>
 
             <div class="setting-group">
@@ -1050,6 +1279,9 @@ export class UIManager {
     bindCheck('#vol-mute', 'muted');
     bindCheck('#ctrl-invy', 'invertY');
     bindCheck('#ctrl-reduced', 'reducedIntensity');
+    this.modalHost.querySelector('#ctrl-assist')?.addEventListener('change', (e) => {
+      this.setAssistModeEnabled((e.target as HTMLInputElement).checked);
+    });
     bindRange('#vol-master', 'masterVolume');
     bindRange('#vol-amb', 'ambienceVolume');
     bindRange('#vol-sfx', 'sfxVolume');
@@ -1362,9 +1594,60 @@ export class UIManager {
     opt.onSelect();
   }
 
-  private getEndingArtUrl(code: V2EndingCode): string {
-    const idx = code.slice(1).padStart(2, '0');
-    return `./media/ending_${idx}.webp`;
+  private getEndingAtlasSpec(
+    code: V2EndingCode | 'SEAL'
+  ): { kind: 'single'; url: string } | { kind: 'atlas'; url: string; col: number; row: number } {
+    if (code === 'SEAL') {
+      return { kind: 'atlas', url: './media/endings_atlas_v5_b.webp', col: 3, row: 1 };
+    }
+    const num = Number.parseInt(code.slice(1), 10);
+    if (num <= 10) {
+      const idx = String(num).padStart(2, '0');
+      return { kind: 'single', url: `./media/ending_${idx}.webp` };
+    }
+    if (num <= 18) {
+      const tile = num - 11;
+      return {
+        kind: 'atlas',
+        url: './media/endings_atlas_v5_a.webp',
+        col: tile % 4,
+        row: Math.floor(tile / 4),
+      };
+    }
+    const tile = num - 19;
+    return {
+      kind: 'atlas',
+      url: './media/endings_atlas_v5_b.webp',
+      col: tile % 4,
+      row: Math.floor(tile / 4),
+    };
+  }
+
+  private renderEndingArtworkHtml(
+    code: V2EndingCode,
+    altText: string,
+    mode: 'gallery' | 'ending',
+    isUnlocked = true
+  ): string {
+    const spec =
+      mode === 'gallery' && !isUnlocked
+        ? this.getEndingAtlasSpec('SEAL')
+        : this.getEndingAtlasSpec(code);
+    if (spec.kind === 'single') {
+      if (mode === 'gallery') {
+        return `<img class="gallery-thumb" src="${spec.url}" alt="${altText}" loading="lazy" />`;
+      }
+      return `<img class="ending-art" src="${spec.url}" alt="${altText}" />`;
+    }
+    const posX = (spec.col / 3) * 100;
+    const posY = (spec.row / 1) * 100;
+    const style = `background-image:url('${spec.url}');background-size:400% 200%;background-repeat:no-repeat;background-position:${posX}% ${posY}%`;
+    if (mode === 'gallery') {
+      return `<div class="gallery-thumb-atlas-wrap"><div class="gallery-thumb gallery-thumb-atlas ${
+        !isUnlocked ? 'seal-emblem' : ''
+      }" role="img" aria-label="${altText}" style="${style}"></div></div>`;
+    }
+    return `<div class="ending-art-atlas-wrap"><div class="ending-art ending-art-atlas" role="img" aria-label="${altText}" style="${style}"></div></div>`;
   }
 
   public openEndingsGallery(): void {
@@ -1374,7 +1657,7 @@ export class UIManager {
     const unlocked = new Set<V2EndingCode>(getUnlockedEndings());
     const countText = d.v2.gallery.unlockedCount
       .replace('{done}', String(unlocked.size))
-      .replace('{total}', '10');
+      .replace('{total}', String(ALL_V2_ENDINGS.length));
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="gallery-modal">
@@ -1390,10 +1673,10 @@ export class UIManager {
             ${ALL_V2_ENDINGS.map((code) => {
               const entry = d.v2.endings[code];
               const isOpen = unlocked.has(code);
-              const artUrl = this.getEndingArtUrl(code);
+              const thumbHtml = this.renderEndingArtworkHtml(code, entry.code, 'gallery', isOpen);
               return `
-                <div class="gallery-card ${isOpen ? 'unlocked' : 'locked'}">
-                  <img class="gallery-thumb" src="${artUrl}" alt="${entry.code}" loading="lazy" />
+                <div class="gallery-card ${isOpen ? 'unlocked' : 'locked'}" data-ending-code="${code}">
+                  ${thumbHtml}
                   <div style="font-size:10.5px;font-weight:800;color:${isOpen ? 'var(--cyan)' : 'var(--muted)'}">${entry.code}</div>
                   <div style="font-size:13.5px;font-weight:800;margin:3px 0">${isOpen ? entry.title : d.v2.gallery.lockedTitle}</div>
                   <div style="font-size:11.5px;line-height:1.35;color:${isOpen ? 'var(--gold)' : 'var(--muted)'}">
@@ -1414,24 +1697,27 @@ export class UIManager {
 
   public showV2Ending(code: V2EndingCode, snapshot: ShiftSnapshot): void {
     recordUnlockedEnding(code);
+    this.setJumpscareFx('none');
+    this.setJumpscareHudHidden(false);
     this.lastSnapshot = snapshot;
     this.activeModal = 'ending';
     this.setHudVisible(false);
     this.actions.onOverlayStateChange(true);
     const d = getDict();
     const entry = d.v2.endings[code];
-    const art = this.getEndingArtUrl(code);
+    const artHtml = this.renderEndingArtworkHtml(code, entry.title, 'ending', true);
+    const maxStrikes = snapshot.maxStrikes || 3;
 
     this.modalHost.innerHTML = `
       <div class="cinematic-overlay" id="ending-screen">
         <div class="ending-card">
-          <img class="ending-art" src="${art}" alt="${entry.title}" />
+          ${artHtml}
           <div style="color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:0.2em">${entry.code}</div>
           <h2 style="margin:4px 0 6px;font-size:28px">${entry.title}</h2>
           <p style="color:var(--gold);margin:0 0 12px;font-weight:600">${entry.tagline}</p>
           ${entry.paragraphs.map((p) => `<p style="font-size:14px;color:var(--ink);margin:0 0 8px">${p}</p>`).join('')}
           <div style="display:flex;gap:14px;flex-wrap:wrap;margin:14px 0;font-size:13px;color:var(--muted)">
-            <span>${d.v2.hud.strikes}: <b>${snapshot.strikes}/3</b></span>
+            <span>${d.v2.hud.strikes}: <b>${snapshot.strikes}/${maxStrikes}</b></span>
             <span>${d.v2.hud.wage}: <b>$${snapshot.wagesEarned.toFixed(2)}</b></span>
             <span>${d.endings.stats.evidence}: <b>${snapshot.evidence}</b></span>
           </div>

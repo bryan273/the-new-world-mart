@@ -389,6 +389,20 @@ def generate_prop_textures(name, palette):
             base[frame] = (0.18, 0.38, 0.28)
             draw_text_on_tile(base, "$10", 18, 25, (0.92, 0.97, 0.92), scale=2)
             h_tile = 0.48 + 0.08 * np.sin(u * math.pi * 30.0)
+        elif kind == "receipt":
+            # Thermal receipt paper strip with header, dotted separator, line items & mini barcode
+            base[...] = (0.95, 0.94, 0.90)
+            base *= (0.97 + 0.03 * n1)[:, :, None]
+            draw_text_on_tile(base, "PENGUIN", 9, 6, (0.14, 0.16, 0.19), scale=1)
+            draw_text_on_tile(base, "MART 04", 9, 13, (0.18, 0.22, 0.26), scale=1)
+            dots = ((yy == 42) | (yy == 24)) & ((xx.astype(np.int32) % 4) < 2) & (xx >= 6) & (xx < ts - 6)
+            base[dots] = (0.35, 0.36, 0.38)
+            draw_text_on_tile(base, "TEA  3", 9, 25, (0.20, 0.22, 0.24), scale=1)
+            draw_text_on_tile(base, "BREAD5", 9, 32, (0.20, 0.22, 0.24), scale=1)
+            draw_text_on_tile(base, "TOT $8", 9, 42, (0.12, 0.14, 0.16), scale=1)
+            bars = (xx >= 10) & (xx < ts - 10) & (yy >= 4) & (yy < 12) & (((xx.astype(np.int32) * 5 + 1) % 4) < 2)
+            base[bars] = (0.15, 0.16, 0.18)
+            h_tile = 0.50 + 0.03 * n2
 
         albedo[y0:y1, x0:x1, :3] = np.clip(np.round(base * 128.0) / 128.0, 0.0, 1.0)
         height[y0:y1, x0:x1] = np.clip(h_tile, 0.0, 1.0)
@@ -2438,6 +2452,99 @@ def build_leaf_money():
     return pb.finalize_and_normalize("prop_leaf_money", mats, target_dims=(0.19, 0.03, 0.12))
 
 
+def build_receipt_printer():
+    """29. prop_receipt_printer.glb (~0.18m W x 0.22m H x 0.22m D, front +Z toward cashier)"""
+    palette = {
+        T_MAIN: {"rgb": (0.17, 0.22, 0.26), "rough": 0.46, "kind": "painted"},      # Dark slate-teal housing
+        T_SEC: {"rgb": (0.30, 0.36, 0.40), "rough": 0.44, "kind": "painted"},       # Clamshell upper cover
+        T_DARK: {"rgb": (0.07, 0.09, 0.11), "rough": 0.76, "kind": "rubber"},       # Feet & cutter slot recess
+        T_METAL: {"rgb": (0.76, 0.80, 0.82), "rough": 0.28, "kind": "brushed"},     # Serrated tear-bar & latch
+        T_ACCENT1: {"rgb": (0.16, 0.68, 0.62), "rough": 0.38, "kind": "painted"},   # Penguin teal feed button
+        T_ACCENT2: {"rgb": (0.86, 0.64, 0.20), "rough": 0.42, "kind": "painted"},   # Amber cover latch
+        T_PALE: {"rgb": (0.94, 0.93, 0.89), "rough": 0.68, "kind": "painted"},      # Paper roll core edge
+        T_GRAPHIC1: {
+            "rgb": (0.11, 0.18, 0.22),
+            "rough": 0.30,
+            "kind": "label",
+            "accent": (0.16, 0.66, 0.62),
+            "text": "TM04",
+            "subtext": "READY",
+            "sub_rgb": (0.48, 0.96, 0.84),
+        },
+        T_GRAPHIC2: {"rgb": (0.95, 0.94, 0.90), "rough": 0.72, "kind": "receipt"},  # Printed thermal receipt
+    }
+    mats = create_prop_materials(
+        "prop_receipt_printer",
+        palette,
+        metallic=0.18,
+        glow_cfg={"color": (0.28, 0.96, 0.66), "strength": 1.35},
+    )
+    pb = PropBuilder()
+
+    # 4 non-slip rubber feet (Y = 0.000 .. 0.008)
+    for fx in (-0.068, 0.068):
+        for fz in (-0.080, 0.080):
+            pb.add_lathe([(0.013, 0.0), (0.012, 0.008)], cx=fx, cy=0.0, cz=fz, tile=T_DARK, segs=10)
+
+    # Lower weighted thermal printer chassis (Y = 0.008 .. 0.095)
+    pb.add_box(0.0, 0.052, 0.0, 0.176, 0.088, 0.214, T_MAIN, bevel=0.009)
+    # Recessed lower side vent ribs
+    for sx in (-1.0, 1.0):
+        pb.add_box(sx * 0.087, 0.048, -0.02, 0.006, 0.046, 0.12, T_DARK, bevel=0.002)
+
+    # Rounded rear paper-roll hump + hinged clamshell top cover (Y = 0.095 .. 0.148)
+    pb.add_box(0.0, 0.118, -0.026, 0.168, 0.052, 0.148, T_SEC, bevel=0.012)
+    # Front sloped control bezel & release cover facing +Z (toward cashier)
+    pb.add_box(0.0, 0.106, 0.072, 0.168, 0.046, 0.062, T_SEC, bevel=0.008, rot_deg=(18.0, 0.0, 0.0))
+
+    # Front branded nameplate badge + tactile Feed/Power buttons + glowing ready LED on +Z
+    pb.add_box(-0.026, 0.062, 0.108, 0.078, 0.028, 0.006, T_GRAPHIC1, bevel=0.002, front_tile=T_GRAPHIC1)
+    pb.add_box(0.046, 0.064, 0.108, 0.024, 0.016, 0.010, T_ACCENT1, bevel=0.003)
+    pb.add_box(0.046, 0.040, 0.108, 0.024, 0.014, 0.010, T_DARK, bevel=0.003)
+    pb.add_box(0.070, 0.064, 0.109, 0.009, 0.009, 0.008, T_GLOW, bevel=0.002, mat_idx=1)
+    # Silver cover-open release lever on right side
+    pb.add_box(0.089, 0.108, 0.048, 0.010, 0.022, 0.030, T_METAL, bevel=0.003)
+
+    # Top recessed paper-exit slot + serrated brushed stainless tear-bar
+    pb.add_box(0.0, 0.143, 0.026, 0.112, 0.014, 0.022, T_DARK, bevel=0.003)
+    pb.add_box(0.0, 0.146, 0.040, 0.114, 0.007, 0.010, T_METAL, bevel=0.002)
+
+    # Internal visible thermal paper roll edge peeking slightly under top slot
+    pb.add_lathe(
+        [(0.022, -0.042), (0.022, 0.042)],
+        cx=0.0,
+        cy=0.120,
+        cz=-0.015,
+        tile=T_PALE,
+        segs=14,
+        rot_deg=(0.0, 0.0, 90.0),
+    )
+
+    # Curved printed thermal receipt ribbon curling organically out of the slot (Y = 0.144 .. 0.220)
+    strip_segs = [
+        (0.156, 0.024, 0.028, 6.0),
+        (0.180, 0.030, 0.028, 16.0),
+        (0.201, 0.042, 0.028, 28.0),
+        (0.216, 0.058, 0.024, 42.0),
+    ]
+    for cy_s, cz_s, seg_h, pitch in strip_segs:
+        pb.add_box(
+            0.0,
+            cy_s,
+            cz_s,
+            0.076,
+            seg_h,
+            0.0025,
+            T_GRAPHIC2,
+            bevel=0.0005,
+            rot_deg=(pitch, 0.0, 0.0),
+            front_tile=T_GRAPHIC2,
+            back_tile=T_GRAPHIC2,
+        )
+
+    return pb.finalize_and_normalize("prop_receipt_printer", mats, target_dims=(0.18, 0.22, 0.22))
+
+
 PROP_BUILDERS = [
     ("prop_gondola_shelf.glb", build_gondola_shelf),
     ("prop_glass_chiller.glb", build_glass_chiller),
@@ -2467,13 +2574,17 @@ PROP_BUILDERS = [
     ("prop_cursed_parcel.glb", build_cursed_parcel),
     ("prop_cash_notes.glb", build_cash_notes),
     ("prop_leaf_money.glb", build_leaf_money),
+    ("prop_receipt_printer.glb", build_receipt_printer),
 ]
 
 
-def export_all_props():
+def export_all_props(only_name=None):
     os.makedirs(OUT_DIR, exist_ok=True)
     total_bytes = 0
-    for idx, (filename, builder_fn) in enumerate(PROP_BUILDERS, start=1):
+    builders = [
+        (fn, b) for (fn, b) in PROP_BUILDERS if (only_name is None or fn == only_name)
+    ]
+    for idx, (filename, builder_fn) in enumerate(builders, start=1):
         clear_scene()
         obj = builder_fn()
         out_path = os.path.join(OUT_DIR, filename)
@@ -2500,15 +2611,23 @@ def export_all_props():
         d = max(zs_gltf) - min(zs_gltf)
         ymin = min(ys_gltf)
         print(
-            f"[{idx:02d}/28] {filename:26s} | verts={len(verts):4d} | "
+            f"[{idx:02d}/{len(builders):02d}] {filename:26s} | verts={len(verts):4d} | "
             f"W={w:.3f} H={h:.3f} D={d:.3f} | Ymin={ymin:+.5f} | {fsize / 1024.0:6.1f} KB"
         )
 
     total_mb = total_bytes / (1024.0 * 1024.0)
-    print(f"\n=== COMPLETED 28 PROPS | TOTAL SIZE: {total_mb:.2f} MB (Budget <= 5.50 MB) ===")
-    if total_mb > 5.50:
+    print(f"\n=== COMPLETED {len(builders)} PROPS | TOTAL SIZE: {total_mb:.2f} MB (Budget <= 5.50 MB) ===")
+    if only_name is None and total_mb > 5.50:
         raise RuntimeError(f"Total size {total_mb:.2f} MB exceeds 5.50 MB budget!")
 
 
 if __name__ == "__main__":
-    export_all_props()
+    import sys
+    only = None
+    if "--" in sys.argv:
+        extra = sys.argv[sys.argv.index("--") + 1 :]
+        if "--only" in extra:
+            oi = extra.index("--only")
+            if oi + 1 < len(extra):
+                only = extra[oi + 1]
+    export_all_props(only)

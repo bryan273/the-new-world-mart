@@ -346,3 +346,144 @@ export function createStickyNoteTexture(lines: string[], paperColor = '#f4e67c')
 
   return toTexture(c, 1, 1, true);
 }
+
+export interface KonbiniPackSpec {
+  brand: string;
+  subtitle: string;
+  baseColor: string;
+  bandColor: string;
+  accentColor: string;
+  textColor?: string;
+  tagText?: string;
+  style?: 'grocery' | 'tobacco' | 'meds' | 'carton';
+}
+
+export function createKonbiniPackTexture(spec: KonbiniPackSpec): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  const style = spec.style ?? 'grocery';
+
+  // Muted retail paperboard base with subtle grain
+  ctx.fillStyle = spec.baseColor;
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 380; i++) {
+    const gx = (i * 73) % 256;
+    const gy = (i * 137) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+    ctx.fillRect(gx, gy, 3, 2);
+  }
+
+  // Top & bottom trim bands
+  ctx.fillStyle = spec.bandColor;
+  ctx.fillRect(0, 0, 256, style === 'tobacco' ? 78 : 66);
+  ctx.fillStyle = spec.accentColor;
+  ctx.fillRect(0, style === 'tobacco' ? 78 : 66, 256, 12);
+  ctx.fillRect(0, 232, 256, 24);
+
+  // Subtle decorative emblem / geometric motif in center
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  if (style === 'meds') {
+    // Clean pharmacy cross emblem
+    ctx.fillStyle = spec.accentColor;
+    ctx.fillRect(184, 108, 40, 12);
+    ctx.fillRect(198, 94, 12, 40);
+  } else if (style === 'carton') {
+    // Vertical fresh beverage panel border
+    ctx.strokeStyle = spec.bandColor;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(14, 90, 228, 130);
+  } else {
+    ctx.beginPath();
+    ctx.arc(204, 134, 28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Brand headline
+  ctx.fillStyle = spec.textColor ?? '#f7f5ef';
+  ctx.textAlign = 'left';
+  ctx.font = '800 30px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(spec.brand, 18, 46, 220);
+
+  // Mid label panel
+  ctx.fillStyle = style === 'tobacco' ? '#f5f3ec' : '#1b2329';
+  ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(spec.subtitle, 18, 126, 160);
+
+  // Small nutrition / warning box & crisp barcode
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillRect(16, 152, 134, 62);
+  ctx.strokeStyle = 'rgba(20,26,30,0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(16, 152, 134, 62);
+  ctx.fillStyle = '#181c20';
+  for (let bx = 26; bx < 138; bx += 6) {
+    const bw = (bx * 5) % 4 === 0 ? 3.5 : 1.5;
+    ctx.fillRect(bx, 162, bw, 36);
+  }
+  ctx.font = '600 11px monospace';
+  ctx.fillText(spec.tagText ?? '04-8921-10', 26, 208);
+
+  if (style === 'tobacco') {
+    // Realistic muted tobacco health-notice band on lower panel
+    ctx.fillStyle = '#ece9df';
+    ctx.fillRect(158, 152, 82, 62);
+    ctx.strokeStyle = '#333';
+    ctx.strokeRect(158, 152, 82, 62);
+    ctx.fillStyle = '#222';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.fillText('20 PACK', 168, 178);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('ID REQ', 168, 198);
+  }
+
+  return toTexture(c, 1, 1, true);
+}
+
+export interface DrinkWrapSpec {
+  brand: string;
+  subtitle: string;
+  bodyColor: string;
+  bandColor: string;
+  accentColor: string;
+  metallicTop?: boolean;
+}
+
+export function createDrinkWrapTexture(spec: DrinkWrapSpec): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 128);
+
+  ctx.fillStyle = spec.bodyColor;
+  ctx.fillRect(0, 0, 256, 128);
+
+  if (spec.metallicTop !== false) {
+    // Top & bottom aluminum can rims
+    const rimGrad = ctx.createLinearGradient(0, 0, 0, 14);
+    rimGrad.addColorStop(0, '#bfc7cc');
+    rimGrad.addColorStop(1, '#8c969c');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(0, 0, 256, 14);
+    ctx.fillRect(0, 116, 256, 12);
+  }
+
+  // Brand wrap band
+  ctx.fillStyle = spec.bandColor;
+  ctx.fillRect(0, 34, 256, 52);
+  ctx.fillStyle = spec.accentColor;
+  ctx.fillRect(0, 86, 256, 8);
+
+  ctx.fillStyle = '#f8f7f2';
+  ctx.textAlign = 'center';
+  ctx.font = '800 24px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(spec.brand, 128, 62, 224);
+  ctx.font = '700 14px system-ui, sans-serif';
+  ctx.fillStyle = '#e5eef0';
+  ctx.fillText(spec.subtitle, 128, 80, 224);
+
+  // Micro barcode on back side of wrap
+  ctx.fillStyle = '#f4f3ee';
+  ctx.fillRect(10, 96, 56, 18);
+  ctx.fillStyle = '#15181c';
+  for (let x = 14; x < 62; x += 4) {
+    ctx.fillRect(x, 99, (x % 8 === 0) ? 2 : 1, 12);
+  }
+
+  return toTexture(c, 1, 1, true);
+}

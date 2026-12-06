@@ -7,6 +7,7 @@ export interface InputFrame {
   lookDeltaY: number;
   sprint: boolean;
   holdingBreath: boolean;
+  inspecting: boolean;
 }
 
 export class InputManager {
@@ -29,11 +30,13 @@ export class InputManager {
   private joyY = 0;
   private joySprint = false;
   private uiSprint = false;
+  private rightMouseInspect = false;
 
   // Callbacks
   public onInteract?: () => void;
   public onDrop?: () => void;
   public onInspect?: () => void;
+  public onInspectHoldChange?: (active: boolean) => void;
   public onPoliteRefusal?: () => void;
   public onToggleUvLight?: () => void;
   public onToggleHide?: () => void;
@@ -82,10 +85,18 @@ export class InputManager {
     this.joyY = 0;
     this.joySprint = false;
     this.uiSprint = false;
+    if (this.rightMouseInspect) {
+      this.rightMouseInspect = false;
+      this.onInspectHoldChange?.(false);
+    }
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     this.smoothLookX = 0;
     this.smoothLookY = 0;
+  }
+
+  public isRightMouseInspect(): boolean {
+    return this.rightMouseInspect;
   }
 
   public isOverlayOpen(): boolean {
@@ -239,7 +250,15 @@ export class InputManager {
     if (this.overlayOpen || this.portraitBlocked) {
       this.lookDeltaX = 0;
       this.lookDeltaY = 0;
-      return { moveX: 0, moveZ: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: false, holdingBreath: false };
+      return {
+        moveX: 0,
+        moveZ: 0,
+        lookDeltaX: 0,
+        lookDeltaY: 0,
+        sprint: false,
+        holdingBreath: false,
+        inspecting: false,
+      };
     }
 
     let moveX = this.joyX;
@@ -295,6 +314,7 @@ export class InputManager {
         this.joySprint ||
         this.uiSprint,
       holdingBreath: this.pressed.has('Space'),
+      inspecting: this.rightMouseInspect || this.pressed.has('KeyQ'),
     };
   }
 
@@ -327,12 +347,23 @@ export class InputManager {
       this.onPointerLockChange?.(locked);
     });
 
+    this.canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
     // Clicking canvas during gameplay locks mouse for 360-deg FPS free-look;
-    // when already locked, Left Click triggers interact ([E]); when unlocked/iframe, smooth drag fallback works automatically.
+    // when already locked, Left Click triggers interact ([E]); Right Click holds Close-Up Inspection.
     this.canvas.addEventListener('pointerdown', (e) => {
       this.onUserGesture?.();
       this.refocusCanvas();
       if (this.overlayOpen || this.portraitBlocked) return;
+
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        e.preventDefault();
+        this.rightMouseInspect = true;
+        this.onInspectHoldChange?.(true);
+        return;
+      }
 
       if (e.pointerType === 'mouse' && e.button === 0) {
         if (this.pointerLocked) {
@@ -384,6 +415,10 @@ export class InputManager {
     });
 
     const endDrag = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button === 2 && this.rightMouseInspect) {
+        this.rightMouseInspect = false;
+        this.onInspectHoldChange?.(false);
+      }
       if (e.pointerId === this.dragPointerId) {
         this.isDragging = false;
         this.dragPointerId = null;
@@ -413,6 +448,11 @@ export class InputManager {
         return;
       }
 
+      if (e.code === 'KeyC' && !e.repeat && !this.portraitBlocked) {
+        this.onToggleCctv?.();
+        return;
+      }
+
       if (!e.repeat) {
         if (e.code === 'Digit1') {
           this.onChoiceKey?.(0);
@@ -423,6 +463,9 @@ export class InputManager {
         } else if (e.code === 'Digit3') {
           this.onChoiceKey?.(2);
           this.onDigitKey?.(2);
+        } else if (e.code === 'Digit4') {
+          this.onChoiceKey?.(3);
+          this.onDigitKey?.(3);
         }
       }
 

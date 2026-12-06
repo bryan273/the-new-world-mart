@@ -2,26 +2,51 @@ import * as THREE from 'three';
 import { getDict, getLocale, LocaleCode, RuleId, setLocale } from '../i18n';
 import { settingsStore } from './Settings';
 import {
+  ALL_V2_ENDINGS,
   ChapterId,
   clearCheckpoint,
   createInitialSnapshot,
   EndingId,
   loadCheckpoint,
+  recordShiftCleared,
   saveCheckpoint,
+  setHighestUnlockedShift,
   ShiftSnapshot,
   V2EndingCode,
 } from './ShiftState';
+import { JumpscareDirector } from './JumpscareDirector';
 import { InputManager } from '../input/InputManager';
 import { Soundscape } from '../audio/Soundscape';
-import { PickableItem, StoreInteractable, StoreWorld } from '../world/StoreWorld';
-import { spawnProp } from '../world/PropCatalog';
+import { CounterPaymentKind, PickableItem, StoreInteractable, StoreWorld } from '../world/StoreWorld';
+import { CursedMaskVariant, spawnProp } from '../world/PropCatalog';
 import { CCTVRenderer } from '../world/CCTVRenderer';
 import { PlayerController } from '../player/PlayerController';
 import { InteractionSystem } from '../interaction/InteractionSystem';
 import { ActorId, ActorManager } from '../entities/ActorManager';
-import { UIManager } from '../ui/UIManager';
-import { KOPDES_SHIFT_QUEUE, ShopperProfile } from '../systems/AnomalyRegistry';
+import { getChangeOptionsForCheckout, UIManager } from '../ui/UIManager';
+import {
+  buildShiftQueue,
+  getShiftConfig,
+  KOPDES_SHIFT_QUEUE,
+  ShopperProfile,
+} from '../systems/AnomalyRegistry';
 import { CheckoutSession } from '../systems/CheckoutSession';
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return false;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return false;
+    const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    return /swiftshader|llvmpipe|software rasterizer|microsoft basic render/i.test(renderer);
+  } catch {
+    return false;
+  }
+}
 
 interface HeldState {
   kind: 'item' | 'mop' | 'badge' | 'crate';
@@ -42,9 +67,32 @@ export class GameEngine {
   private input: InputManager;
   private audio: Soundscape;
   private ui: UIManager;
+  private jumpscare: JumpscareDirector;
   private checkout = new CheckoutSession();
 
   public state: ShiftSnapshot = createInitialSnapshot();
+  private selectedShiftNumber = 1;
+  private activeShiftQueue: ShopperProfile[] = [...KOPDES_SHIFT_QUEUE];
+  private activeMaskObj: THREE.Group | null = null;
+  private activeMaskActorId: ActorId | null = null;
+  private flashlightBeam: THREE.SpotLight;
+  private flashlightTarget: THREE.Object3D;
+  private flashlightEquipped = false;
+  private triggeredClockEvents = new Set<string>();
+  private shelfPeekActive = false;
+  private shelfPeekTimer = 0;
+  private windowPeekerActive = false;
+  private windowPeekerTimer = 0;
+  private blackoutFailTimer = 0;
+  private baitSwitchTriggeredForId: string | null = null;
+  private shopperWaitSec = 0;
+  private breathExhaustCount = 0;
+  private breathWasZero = false;
+  private pendingJumpscareEnding: V2EndingCode | null = null;
+  private pendingJumpscareStrikeReason: string | null = null;
+  private pendingJumpscareAdvanceQueue = false;
+  private debugInspectOverride = false;
+  private readonly tmpCamLookDir = new THREE.Vector3();
   private held: HeldState | null = null;
   private lastTime = performance.now();
   private elapsed = 0;
@@ -92,15 +140,18 @@ export class GameEngine {
   private tutorialHideTestedInCabinet = false;
   private preferredTargetId: string | null = null;
   private openingElapsed = 0;
+  private openingStartMs = 0;
   private openingDoorOpened = false;
   private openingManagerLeft = false;
+  private isSoftwareGl = false;
   private wpProjVec = new THREE.Vector3();
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.canvas = canvas;
+    this.isSoftwareGl = detectSoftwareWebGL();
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -119,11 +170,30 @@ export class GameEngine {
     this.input = new InputManager(canvas);
     this.audio = new Soundscape();
 
+    // Pre-allocate guard flashlight beam on camera for zero shader-compile stutter during 02:00 AM blackout
+    this.flashlightTarget = new THREE.Object3D();
+    this.flashlightTarget.position.set(0, -0.06, -4.5);
+    this.flashlightBeam = new THREE.SpotLight(0xfff1cf, 0, 15.5, Math.PI / 4.3, 0.52, 1.25);
+    this.flashlightBeam.castShadow = false;
+    this.flashlightBeam.position.set(0.16, -0.14, -0.25);
+    this.flashlightBeam.target = this.flashlightTarget;
+    this.camera.add(this.flashlightBeam, this.flashlightTarget);
+
+    this.actors.onSpatialFootstep = (_id, x, y, z, kind) => {
+      this.audio.playSpatialFootstep({ x, y, z }, this.player.position, this.player.yaw, kind);
+    };
+
     this.ui = new UIManager(uiRoot, {
       onStartNewShift: () => this.startNewShift(),
       onContinueShift: () => this.continueFromCheckpoint(),
       onReturnToTitle: () => this.returnToTitle(),
       onRestartCheckpoint: () => this.restartCurrentChapter(),
+      onSelectShift: (shiftNum) => {
+        this.selectedShiftNumber = shiftNum;
+      },
+      onToggleAssistMode: (enabled) => {
+        this.state.assistMode = enabled;
+      },
       onInteract: () => this.handleInteract(),
       onDrop: () => this.handleDrop(),
       onInspect: () => this.handleInspect(),
@@ -149,6 +219,22 @@ export class GameEngine {
       onUserGesture: () => this.audio.unlock(),
     });
 
+    this.jumpscare = new JumpscareDirector(
+      this.camera,
+      this.scene,
+      this.player,
+      this.actors,
+      {
+        onDeadAir: (sec) => this.audio.triggerDeadAir(sec),
+        onPreScareRiser: () => this.audio.playPreScareRiser(),
+        onLayeredJumpscare: (actorId, reduced) => this.audio.playLayeredJumpscare(actorId, reduced),
+        onFxChange: (fx, intensity, reduced) => this.ui.setJumpscareFx(fx, intensity, reduced),
+        onHideHudAndTouch: (hidden) => this.ui.setJumpscareHudHidden(hidden),
+        onResolve: (actorId, reason) => this.handleJumpscareResolved(actorId, reason),
+      }
+    );
+    this.jumpscare.setColliders(this.world.colliders);
+
     this.wireInputAndSettings();
     this.registerNpcInteractables();
     this.exposeDebugApi();
@@ -167,8 +253,8 @@ export class GameEngine {
     this.input.onToggleHide = () => this.toggleHideUnderCounter();
     this.input.onPointerLockChange = (locked) => this.ui.setPointerLocked(locked);
     this.input.onDigitKey = (idx) => {
-      if (!this.ui.isModalOpen() && this.checkout.phase === 'awaiting_change') {
-        const amounts = [0, 5, 10];
+      if (!this.ui.isModalOpen() && this.checkout.phase === 'awaiting_change' && this.checkout.activeShopper) {
+        const amounts = getChangeOptionsForCheckout(this.checkout.activeShopper.expectedChange);
         if (idx >= 0 && idx < amounts.length) this.handleGiveChange(amounts[idx]);
       }
     };
@@ -195,9 +281,10 @@ export class GameEngine {
 
     const applyGraphics = () => {
       const s = settingsStore.get();
-      const dpr = Math.min(window.devicePixelRatio || 1, Math.min(1.5, s.dprScale));
+      const dprCap = this.isSoftwareGl ? 1.0 : Math.min(1.5, s.dprScale);
+      const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       this.renderer.setPixelRatio(dpr);
-      this.renderer.shadowMap.enabled = s.shadows && s.graphicsPreset === 'high';
+      this.renderer.shadowMap.enabled = !this.isSoftwareGl && s.shadows && s.graphicsPreset === 'high';
       this.world.setRainVisible(s.rainVfx);
     };
     applyGraphics();
@@ -246,12 +333,111 @@ export class GameEngine {
     this.pendingTimeouts = [];
   }
 
+  private detachShopperMask(): void {
+    if (this.activeMaskObj && this.activeMaskObj.parent) {
+      this.activeMaskObj.parent.remove(this.activeMaskObj);
+    }
+    this.activeMaskObj = null;
+    this.activeMaskActorId = null;
+  }
+
+  private attachShopperMask(actorId: ActorId, variant?: CursedMaskVariant): void {
+    this.detachShopperMask();
+    if (!variant) return;
+    const inst = this.actors.get(actorId);
+    const mask = this.world.spawnCursedMask(variant);
+    mask.position.set(0, 0.02, 0.085);
+    mask.scale.setScalar(1.0);
+    if (inst.headBone) {
+      inst.headBone.add(mask);
+    } else {
+      mask.position.set(0, 1.56, 0.11);
+      inst.root.add(mask);
+    }
+    this.activeMaskObj = mask;
+    this.activeMaskActorId = actorId;
+  }
+
+  private setFlashlightEquipped(equipped: boolean): void {
+    this.flashlightEquipped = equipped;
+    this.world.setBlackoutFlashlightTaken(equipped);
+    this.flashlightBeam.intensity = equipped ? 6.5 : 0;
+  }
+
+  public triggerTrueJumpscare(
+    actorId: ActorId,
+    reason: string,
+    opts?: {
+      ending?: V2EndingCode;
+      strikeReason?: string;
+      advanceQueue?: boolean;
+      skipSilence?: boolean;
+    }
+  ): boolean {
+    if (this.jumpscare.isActive() || this.state.chapter === 'ending') return false;
+    this.pendingJumpscareEnding = opts?.ending ?? null;
+    this.pendingJumpscareStrikeReason = opts?.strikeReason ?? null;
+    this.pendingJumpscareAdvanceQueue = Boolean(opts?.advanceQueue);
+    this.player.setInspecting(false);
+    this.state.inspectingCloseUp = false;
+    const started = this.jumpscare.trigger(actorId, reason, {
+      skipSilence: opts?.skipSilence,
+    });
+    if (!started) {
+      this.handleJumpscareResolved(actorId, reason);
+    }
+    return started;
+  }
+
+  private handleJumpscareResolved(actorId: ActorId, _reason: string): void {
+    const ending = this.pendingJumpscareEnding;
+    const strikeReason = this.pendingJumpscareStrikeReason;
+    const advanceQueue = this.pendingJumpscareAdvanceQueue;
+    this.pendingJumpscareEnding = null;
+    this.pendingJumpscareStrikeReason = null;
+    this.pendingJumpscareAdvanceQueue = false;
+
+    this.actors.clearOneShotHold(actorId);
+    this.actors.setLoopClipOverride(actorId, null);
+    this.actors.hide(actorId);
+
+    if (ending) {
+      this.triggerV2Ending(ending);
+      return;
+    }
+
+    if (strikeReason) {
+      this.addStrike(strikeReason, true);
+      if (this.state.chapter === 'ending') return;
+    }
+
+    this.player.teleport(-5.0, 1.65, Math.PI, -0.05);
+    if (advanceQueue && this.state.chapter === 'kopdes_queue') {
+      this.scheduleTimeout(() => {
+        if (this.state.chapter === 'kopdes_queue') this.spawnNextQueueShopper();
+      }, 450);
+    }
+  }
+
   private clearTransientThreatState(): void {
     this.clearPendingTimeouts();
+    if (this.jumpscare?.isActive()) {
+      this.jumpscare.cancel();
+    }
+    this.pendingJumpscareEnding = null;
+    this.pendingJumpscareStrikeReason = null;
+    this.pendingJumpscareAdvanceQueue = false;
+    this.detachShopperMask();
     if (this.activeChase) {
       this.actors.setTelegraphing(this.activeChase.entity, false);
       this.activeChase = null;
     }
+    this.shelfPeekActive = false;
+    this.shelfPeekTimer = 0;
+    this.windowPeekerActive = false;
+    this.windowPeekerTimer = 0;
+    this.blackoutFailTimer = 0;
+    this.shopperWaitSec = 0;
     this.awayFromCounterSec = 0;
     this.fridgeGrabActive = false;
     this.fridgeKnocking = false;
@@ -260,13 +446,19 @@ export class GameEngine {
     this.microwaveRunning = false;
     this.microwaveTimer = 0;
     this.trickPhoneRinging = false;
+    this.player.setInspecting(false);
+    this.state.inspectingCloseUp = false;
+    this.audio.setProximityHeartbeat(null);
     this.audio.setMicrowaveRunning(false);
     this.audio.setRadioStatic(false);
     this.world.setMicrowaveActive(false);
     this.world.setRadioActive(false);
     this.world.setFridgeTremble(0, false);
     this.world.setFridgeOpen(false);
+    this.world.setCounterWetClumpVisible(false);
     this.ui.setEscapeMashVisible(false);
+    this.ui.setJumpscareFx('none', 0, false);
+    this.ui.setJumpscareHudHidden(false);
     if (this.state.playerHiding) {
       this.state.playerHiding = false;
       this.player.setHiding(false);
@@ -277,6 +469,8 @@ export class GameEngine {
     this.state.chapter = 'title';
     this.checkout.clear();
     this.clearTransientThreatState();
+    this.setFlashlightEquipped(false);
+    this.world.setMidShiftBlackout(false);
     this.actors.hideAll();
     this.world.setCounterOrderVisuals(false, 'none', 0);
     this.world.setLockdownMode(false, false);
@@ -290,24 +484,51 @@ export class GameEngine {
     this.input.requestFullscreenSafe(false);
     this.input.tryLockLandscape();
     clearCheckpoint();
+    this.selectedShiftNumber = this.ui.getSelectedShift();
+    const cfg = getShiftConfig(this.selectedShiftNumber);
     this.state = createInitialSnapshot();
+    this.state.shiftNumber = cfg.shiftNumber;
+    this.state.maxStrikes = cfg.maxStrikes;
+    this.state.assistMode = this.ui.isAssistModeEnabled();
+    this.activeShiftQueue = buildShiftQueue(cfg.shiftNumber);
+    this.triggeredClockEvents.clear();
+    this.baitSwitchTriggeredForId = null;
+    this.breathExhaustCount = 0;
+    this.breathWasZero = false;
     this.resetWorldObjects();
     this.state.chapter = 'opening';
     this.openingElapsed = 0;
+    this.openingStartMs = performance.now();
     this.openingDoorOpened = false;
     this.openingManagerLeft = false;
     this.world.setFrontDoorOpen(false);
-    // Outgoing Shift Supervisor (Astra V5 MakeHuman CC0 in Penguin Mart vest) awaits Lin Mo at counter
-    this.actors.spawnAt('duplicate_clerk', -4.35, 0, 3.85, 0);
+    // Outgoing Shift Supervisor (Astra V5 MakeHuman CC0 in Penguin Mart vest) awaits Lin Mo behind the counter
+    this.actors.spawnAt('duplicate_clerk', -4.35, 0, 1.98, 0);
     this.actors.setCarryingBasket('duplicate_clerk', false);
     this.actors.setHeadTwist('duplicate_clerk', 0);
+    this.actors.setTalking('duplicate_clerk', true);
     this.camera.position.set(0, 1.66, 15.6);
     this.camera.lookAt(0, 1.55, 10.2);
 
     this.ui.showOpeningCinematic(() => {
       this.actors.hide('duplicate_clerk');
       this.world.setFrontDoorOpen(false);
-      this.enterChapter('tutorial');
+      if (this.state.shiftNumber >= 2) {
+        this.state.clockedIn = true;
+        this.state.readRulebook = true;
+        this.state.rulesPinned = true;
+        this.state.registerOn = true;
+        this.state.scannedPractice = true;
+        this.state.checkedCctv = true;
+        this.state.testedUv = true;
+        this.state.testedHide = true;
+        this.world.setRegisterPowered(true);
+        this.world.updateRegisterDisplay('$0.00', `SHIFT ${this.state.shiftNumber}`);
+        this.player.teleport(-5.0, 1.65, Math.PI, -0.05);
+        this.enterChapter('kopdes_queue');
+      } else {
+        this.enterChapter('tutorial');
+      }
       this.audio.playLocalizedVo('phone_briefing');
       const d = getDict();
       this.ui.showSubtitle(d.speakers.mrVale, d.opening.phoneAutoMessage, 6500);
@@ -324,6 +545,9 @@ export class GameEngine {
       return;
     }
     this.state = saved;
+    this.selectedShiftNumber = saved.shiftNumber || 1;
+    this.activeShiftQueue = buildShiftQueue(this.selectedShiftNumber);
+    this.triggeredClockEvents.clear();
     this.resetWorldObjects();
     this.ui.closeModal();
     this.ui.setHudVisible(true);
@@ -343,12 +567,16 @@ export class GameEngine {
     for (const item of this.world.items.values()) {
       item.held = false;
       item.scanned = false;
+      item.price = 5;
       item.mesh.position.copy(item.homePos);
       item.mesh.rotation.set(0, 0, 0);
       item.mesh.visible = true;
       this.scene.add(item.mesh);
     }
+    this.setFlashlightEquipped(false);
+    this.world.setMidShiftBlackout(false);
     this.world.setCounterOrderVisuals(false, 'none', 0);
+    this.world.setCounterWetClumpVisible(false);
     this.world.syncShelfStockVisuals(this.state.shelfStock);
     this.world.flipMaintenancePlacard(false);
     this.world.setUvCashHighlight(false, false);
@@ -410,12 +638,14 @@ export class GameEngine {
       case 'tutorial':
         this.state.shiftMinutes = 0;
         this.tutorialHideTestedInCabinet = false;
+        this.deskCctvAccum = 99;
         this.player.teleport(-5.0, 1.65, Math.PI, -0.05);
         // Place 1 practice milk bread right on the rotated counter for Step 3 onboarding
         this.placeItemOnCounter('item_bread', -5.65, 3.05);
         break;
 
       case 'kopdes_queue':
+        this.deskCctvAccum = 99;
         this.spawnNextQueueShopper();
         break;
 
@@ -517,21 +747,156 @@ export class GameEngine {
     }
   }
 
+  private getShopperPaymentKind(profile: ShopperProfile | null | undefined): CounterPaymentKind {
+    if (!profile) return 'none';
+    if (profile.tell === 'blood_leaf_money') return 'blood_leaf';
+    if (profile.tell === 'leaf_money' || profile.tell === 'back_head_twist') return 'leaf';
+    return 'cash';
+  }
+
+  private isShopperLeafPayment(profile: ShopperProfile | null | undefined): boolean {
+    if (!profile) return false;
+    return (
+      profile.tell === 'leaf_money' ||
+      profile.tell === 'blood_leaf_money' ||
+      profile.tell === 'back_head_twist'
+    );
+  }
+
+  public triggerClockHorrorEvent(
+    eventId: '01:00_shelf_peek' | '02:00_blackout' | '02:30_window_slam' | '03:00_bait_switch' | '04:30_sabotage'
+  ): void {
+    const d = getDict();
+    this.triggeredClockEvents.add(eventId);
+
+    if (eventId === '01:00_shelf_peek') {
+      // 01:00 AM - Shelf Peek around Gondola endcap (Aisle 2)
+      this.shelfPeekActive = true;
+      this.shelfPeekTimer = 9.0;
+      this.actors.spawnAt('watcher', 2.42, 0, 3.35, -Math.PI * 0.65);
+      this.actors.setLoopClipOverride('watcher', 'window_peek');
+      this.audio.playShelfCreak({ x: 2.42, z: 3.35 }, this.player.position, this.player.yaw);
+    } else if (eventId === '02:00_blackout') {
+      // 02:00 AM - Mid-Shift Blackout & Fuse Breaker in Security Nook
+      this.state.blackoutActive = true;
+      this.state.breakerTripped = true;
+      this.blackoutFailTimer = 50.0;
+      this.world.setMidShiftBlackout(true);
+      this.audio.playPowerDown();
+      this.ui.setAlert(d.v5.blackoutAlert);
+      if (!this.activeChase) {
+        this.actors.spawnAt('watcher', 2.1, 0, -4.6, 0);
+        this.actors.setUncannyBehavior('watcher', 'hover_glide');
+      }
+    } else if (eventId === '02:30_window_slam') {
+      // 02:30 AM - Storefront Window Glass Slam / Peeker
+      this.windowPeekerActive = true;
+      this.windowPeekerTimer = 5.6;
+      this.actors.spawnAt('outside', -3.85, 0, 12.08, Math.PI);
+      this.actors.setLoopClipOverride('outside', 'window_peek');
+      this.audio.playGlassSlam({ x: -3.85, z: 12.08 }, this.player.position, this.player.yaw);
+      this.player.addCameraShake(settingsStore.get().reducedIntensity ? 0.015 : 0.048, 0.42);
+    } else if (eventId === '03:00_bait_switch') {
+      // 03:00 AM - Mid-Checkout Bait-Switch Phase Shift
+      const active = this.checkout.activeShopper;
+      if (active) {
+        this.baitSwitchTriggeredForId = active.id;
+        active.isAnomaly = true;
+        if (active.tell === 'none' || active.tell === 'bait_switch_3am') {
+          active.tell = 'blood_leaf_money';
+        }
+        this.attachShopperMask(active.actorId, 'wide_smile');
+        this.actors.setUncannyBehavior(active.actorId, 'neck_twitch');
+        this.actors.playOneShotClip(active.actorId, 'neck_twitch', false);
+        this.world.setCounterPaymentVisual('blood_leaf');
+        this.world.setCounterWetClumpVisible(true);
+      }
+      this.world.reflectionGhost.visible = true;
+      this.audio.playWhisperBehindEar(2);
+      this.audio.playCustomerBark('anomaly_lure_2');
+      this.player.addCameraShake(settingsStore.get().reducedIntensity ? 0.015 : 0.04, 0.35);
+    } else if (eventId === '04:30_sabotage') {
+      // 04:30 AM - Doppelganger Phone & Radio Sabotage
+      this.trickPhoneRinging = true;
+      this.state.radioPlaying = true;
+      this.state.rulesScrambledUntil = Date.now() + 28000;
+      this.world.setRadioActive(true);
+      this.audio.setRadioStatic(true);
+      this.audio.playPhoneRing();
+      this.audio.playWhisperBehindEar(1);
+      this.ui.setAlert(d.v2.alerts.radioAnomaly);
+    }
+  }
+
+  private checkScheduledClockEvents(prevMin: number, nextMin: number): void {
+    const cfg = getShiftConfig(this.state.shiftNumber || 1);
+    if (
+      cfg.shelfPeekEnabled &&
+      !this.triggeredClockEvents.has('01:00_shelf_peek') &&
+      prevMin < 60 &&
+      nextMin >= 60
+    ) {
+      this.triggerClockHorrorEvent('01:00_shelf_peek');
+    }
+    if (
+      cfg.mandatoryBlackoutMinute !== null &&
+      !this.triggeredClockEvents.has('02:00_blackout') &&
+      prevMin < cfg.mandatoryBlackoutMinute &&
+      nextMin >= cfg.mandatoryBlackoutMinute
+    ) {
+      this.triggerClockHorrorEvent('02:00_blackout');
+    }
+    if (
+      cfg.windowSlamEnabled &&
+      !this.triggeredClockEvents.has('02:30_window_slam') &&
+      prevMin < 150 &&
+      nextMin >= 150
+    ) {
+      this.triggerClockHorrorEvent('02:30_window_slam');
+    }
+    if (
+      cfg.phoneRadioSabotageMinute !== null &&
+      !this.triggeredClockEvents.has('04:30_sabotage') &&
+      prevMin < cfg.phoneRadioSabotageMinute &&
+      nextMin >= cfg.phoneRadioSabotageMinute
+    ) {
+      this.triggerClockHorrorEvent('04:30_sabotage');
+    }
+  }
+
   public spawnNextQueueShopper(): void {
     const d = getDict();
-    if (this.state.queueIndex >= KOPDES_SHIFT_QUEUE.length) {
-      // Completed full night shift queue -> proceed to Store Manager Final Inspection!
-      this.enterChapter('boss_audit');
+    const queue = this.activeShiftQueue.length > 0 ? this.activeShiftQueue : KOPDES_SHIFT_QUEUE;
+    const shiftCfg = getShiftConfig(this.state.shiftNumber || 1);
+
+    if (this.state.queueIndex >= queue.length) {
+      // Completed full shift queue -> Boss Final Confrontation on Shift 1/5/10 or Direct Shift Clear!
+      if (this.state.shiftNumber === 1 || shiftCfg.bossFinalAudit) {
+        this.enterChapter('boss_audit');
+      } else {
+        this.completeShiftClearEnding(false);
+      }
       return;
     }
 
-    const profile = KOPDES_SHIFT_QUEUE[this.state.queueIndex];
+    const baseProfile = queue[this.state.queueIndex];
+    const profile: ShopperProfile = {
+      ...baseProfile,
+      items: [...baseProfile.items],
+      itemPrices: baseProfile.itemPrices ? [...baseProfile.itemPrices] : undefined,
+    };
+    const prevMin = this.state.shiftMinutes;
     this.state.shiftMinutes = profile.shiftMinute;
+    this.shopperWaitSec = 0;
+    this.scannedTotal = 0;
+    this.detachShopperMask();
     this.checkout.startBrowsing(profile);
     this.world.setCounterOrderVisuals(false, 'none', 0);
+    this.world.setCounterWetClumpVisible(false);
     this.actors.hideAll();
 
-    // Trigger accompanying Kopdes environmental disturbance if scheduled
+    // Check clock-based horror events & accompanying Kopdes environmental disturbance
+    this.checkScheduledClockEvents(prevMin, profile.shiftMinute);
     this.triggerEnvironmentalEvent(profile.triggersEnvEvent);
 
     // Shopper approaches from rainy exterior sidewalk (z=14.2), enters automatic sliding doors, browses, then stops at (-5.0, 4.15)
@@ -540,6 +905,11 @@ export class GameEngine {
     this.redGuestHideTimer = 0;
     this.hideBreathProgress = 0;
     this.actors.spawnAt(profile.actorId, -3.2, 0, 14.2, Math.PI * 0.82);
+    this.actors.setUncannyBehavior(profile.actorId, profile.uncannyBehavior ?? 'none');
+    if (profile.maskVariant && profile.tell !== 'bait_switch_3am') {
+      this.attachShopperMask(profile.actorId, profile.maskVariant);
+    }
+
     this.scheduleTimeout(() => {
       this.world.setFrontDoorOpen(true);
       this.audio.playDoorChime();
@@ -576,28 +946,50 @@ export class GameEngine {
           this.ui.setAlert(d.v2.alerts.shelfLow);
         }
 
-        // Place basket, physical 3D items, and cash/leaf-money onto rotated counter!
+        // Place basket, physical 3D items, wet clump (if cursed), and cash/leaf/blood-leaf onto counter!
         this.checkout.arriveAtCounter();
-        const isLeaf = profile.tell === 'leaf_money' || profile.tell === 'back_head_twist';
-        this.world.setCounterOrderVisuals(true, isLeaf ? 'leaf' : 'cash', 0);
+        const payKind = this.getShopperPaymentKind(profile);
+        const isLeaf = this.isShopperLeafPayment(profile);
+        this.world.setCounterOrderVisuals(true, payKind, 0);
+        this.world.setCounterWetClumpVisible(
+          Boolean(profile.hasWetClump || profile.tell === 'wet_clump')
+        );
         this.world.setUvCashHighlight(this.state.uvLightOn, isLeaf);
         profile.items.forEach((itemId, idx) => {
+          const it = this.world.items.get(itemId);
+          if (it) {
+            it.price = profile.itemPrices?.[idx] ?? 5;
+          }
           this.placeItemOnCounter(itemId, -5.58 + idx * 0.28, 3.16);
         });
         this.world.updateRegisterDisplay('$0.00', `${profile.items.length} ITEMS`);
 
+        if (profile.tell === 'wet_clump' || profile.hasWetClump) {
+          this.ui.setAlert(d.v5.wetClumpAlert);
+        }
         if (profile.tell === 'back_head_twist') {
           this.actors.setHeadTwist('duplicate_clerk', 0.25);
+          this.actors.setUncannyBehavior('duplicate_clerk', 'head_snap_180');
         }
         if (profile.tell === 'full_name_lure') {
           // Red Guest calls clerk's full name under crimson lights -> Hide immediately!
           this.world.setLockdownMode(false, true);
-          this.redGuestHideTimer = 10.5;
+          this.redGuestHideTimer = shiftCfg.reactionWindowSec ? Math.max(7.0, shiftCfg.reactionWindowSec) : 10.5;
           this.ui.setAlert(`${d.v4.hideCabinetBtn} + ${d.v4.holdBreathHint}`);
         }
 
         const shopperInfo = d.v2.shoppers[profile.shopperKey];
-        this.audio.playVoiceCadence(profile.isAnomaly ? 'whisper' : 'customer');
+        if (profile.isAnomaly && profile.tell !== 'bait_switch_3am') {
+          this.audio.playCustomerBark(
+            profile.tell === 'full_name_lure' || profile.tell === 'back_head_twist'
+              ? 'anomaly_lure_2'
+              : 'anomaly_lure_1'
+          );
+        } else {
+          this.audio.playCustomerBark(
+            profile.actorId === 'mother' || profile.actorId === 'polite' ? 'human_f' : 'human_m'
+          );
+        }
         this.ui.showSubtitle(shopperInfo.name, shopperInfo.line, 6000);
       }
     );
@@ -688,9 +1080,65 @@ export class GameEngine {
     });
   }
 
+  private walkShopperOutWithReaction(
+    actorId: ActorId,
+    companionActorId: ActorId | undefined,
+    reaction: 'calm_hiss' | 'window_stare' | 'glass_slam_return',
+    resetPlacard = false
+  ): void {
+    if (reaction === 'calm_hiss') {
+      this.walkShopperOutAndAdvance(actorId, companionActorId, resetPlacard);
+      return;
+    }
+
+    const windowPath: Array<[number, number]> = [
+      [-2.1, 5.8],
+      [0.0, 9.3],
+      [0.0, 11.6],
+      [-2.8, 12.15],
+    ];
+    this.scheduleTimeout(() => {
+      this.world.setFrontDoorOpen(true);
+      this.audio.playDoorChime();
+    }, 2200);
+
+    if (companionActorId) {
+      this.actors.walkPath(
+        companionActorId,
+        [
+          [-1.5, 6.0],
+          [0.45, 9.5],
+          [0.45, 11.8],
+          [4.3, 14.9],
+        ],
+        2.05,
+        () => this.actors.hide(companionActorId)
+      );
+    }
+
+    this.actors.startTurnAndWalkPath(actorId, windowPath, 2.1, () => {
+      this.world.setFrontDoorOpen(false);
+      this.actors.facePoint(actorId, -5.0, 1.65);
+      this.actors.setLoopClipOverride(actorId, 'window_peek');
+      if (reaction === 'glass_slam_return') {
+        this.audio.playGlassSlam({ x: -2.8, z: 12.15 }, this.player.position, this.player.yaw);
+        this.player.addCameraShake(settingsStore.get().reducedIntensity ? 0.015 : 0.045, 0.38);
+      }
+      this.scheduleTimeout(() => {
+        this.actors.setLoopClipOverride(actorId, null);
+        this.actors.hide(actorId);
+        if (resetPlacard) this.world.flipMaintenancePlacard(false);
+        if (this.state.chapter === 'kopdes_queue') {
+          this.spawnNextQueueShopper();
+        }
+      }, 2800);
+    });
+  }
+
   public handlePoliteRefusal(): void {
-    if (this.ui.isModalOpen() || this.input.isPortraitBlocked()) return;
+    if (this.ui.isModalOpen() || this.input.isPortraitBlocked() || this.jumpscare.isActive()) return;
     const d = getDict();
+    const shiftCfg = getShiftConfig(this.state.shiftNumber || 1);
     this.player.hands.triggerPoliteBow();
     this.world.flipMaintenancePlacard(true);
     this.audio.playLocalizedVo('polite_excuse');
@@ -704,39 +1152,57 @@ export class GameEngine {
 
     const departingActor = shopper.actorId;
     const departingCompanion = shopper.companionActorId;
+    const reaction = shopper.kickOutReaction ?? 'calm_hiss';
+    this.detachShopperMask();
+    this.actors.setUncannyBehavior(departingActor, 'none');
     this.clearCounterItems(shopper);
     this.checkout.clear();
     this.world.setCounterOrderVisuals(false, 'none', 0);
+    this.world.setCounterWetClumpVisible(false);
     this.world.setUvCashHighlight(false, false);
     this.world.setLockdownMode(false, false);
     this.redGuestHideTimer = 0;
 
     if (shopper.tell === 'nv_invisible') {
       // q2_nv_student pays real cash -> MUST serve calmly, refusing gives +1 Strike!
+      this.audio.playKickOutReaction(false);
       this.addStrike(d.v4.nvRefusedStrike);
-      if (this.state.chapter === 'ending') return;
-    } else if (
-      shopper.tell === 'leaf_money' ||
-      shopper.tell === 'phantom_child' ||
-      shopper.tell === 'back_head_twist'
-    ) {
-      // Correct Polite Refusal! Entity turns away peacefully!
+      if (this.state.chapter === 'ending' || this.jumpscare.isActive()) return;
+    } else if (shopper.tell === 'full_name_lure') {
+      // Red Guest requires hiding in Louver Cabinet, not talking -> Forbidden Name Jumpscare!
+      this.state.queueIndex += 1;
+      this.triggerTrueJumpscare('red_guest', 'red_guest_spoken', {
+        ending: this.state.shiftNumber >= 2 ? 'E17' : undefined,
+        strikeReason: d.v2.alerts.strikeAnomaly,
+        advanceQueue: true,
+      });
+      return;
+    } else if (shopper.isAnomaly) {
+      // Correct Kick Out on an anomaly! Escalated hiss / window stare / glass slam!
+      this.state.consecutiveHumanKicks = 0;
+      this.audio.playKickOutReaction(true);
+      const reward = Math.round(15 * shiftCfg.wageMultiplier);
       this.state.anomaliesRejected += 1;
-      this.state.wagesEarned += 15;
+      this.state.wagesEarned += reward;
       this.state.evidence += 1;
-      this.world.updateRegisterDisplay('+$15.00', 'MAINTENANCE');
+      this.world.updateRegisterDisplay(`+$${reward}.00`, 'MAINTENANCE');
       this.ui.setAlert(null);
       this.scheduleTimeout(() => {
         this.ui.showSubtitle(d.speakers.system, d.v4.politeRefusalSuccess, 4200);
       }, 900);
-    } else if (shopper.tell === 'full_name_lure') {
-      // Red Guest requires hiding in Louver Cabinet, not talking!
-      this.addStrike(d.v2.alerts.strikeAnomaly);
-      if (this.state.chapter === 'ending') return;
+      this.state.queueIndex += 1;
+      this.walkShopperOutWithReaction(departingActor, departingCompanion, reaction, true);
+      return;
     } else {
-      // Wrong: turned away an innocent human customer -> +1 Strike!
+      // Wrong: kicked out an innocent human customer -> angry vocal protest + Strike!
+      this.state.consecutiveHumanKicks += 1;
+      this.audio.playKickOutReaction(false);
+      if (this.state.shiftNumber >= 2 && this.state.consecutiveHumanKicks >= 3) {
+        this.triggerV2Ending('E14'); // Viral CCTV Staff Leak!
+        return;
+      }
       this.addStrike(d.v4.politeRefusalWrongHuman);
-      if (this.state.chapter === 'ending') return;
+      if (this.state.chapter === 'ending' || this.jumpscare.isActive()) return;
     }
 
     this.state.queueIndex += 1;
@@ -748,15 +1214,13 @@ export class GameEngine {
   }
 
   public toggleUvLight(): void {
-    if (this.ui.isModalOpen() || this.input.isPortraitBlocked()) return;
+    if (this.ui.isModalOpen() || this.input.isPortraitBlocked() || this.jumpscare.isActive()) return;
     this.state.uvLightOn = !this.state.uvLightOn;
     this.player.hands.setUvLight(this.state.uvLightOn);
     this.audio.playSwitchClick();
 
     const shopper = this.checkout.activeShopper;
-    const isLeaf = Boolean(
-      shopper && (shopper.tell === 'leaf_money' || shopper.tell === 'back_head_twist')
-    );
+    const isLeaf = this.isShopperLeafPayment(shopper);
     this.world.setUvCashHighlight(this.state.uvLightOn, isLeaf);
 
     if (this.state.uvLightOn && this.state.chapter === 'tutorial' && !this.state.testedUv) {
@@ -779,26 +1243,32 @@ export class GameEngine {
     if (!shopper) return;
     const d = getDict();
 
-    // If they paid with cursed Leaf Money and player still processed cash -> Anomaly Strike!
-    if (shopper.tell === 'leaf_money') {
+    // If they paid with cursed Leaf / Blood-Leaf Money and player still accepted it into cash drawer
+    if (this.isShopperLeafPayment(shopper)) {
       this.state.handsDirty = true;
-      this.triggerRuleViolation('R04');
+      this.state.leafMoneyKept += 1;
     }
 
     const res = this.checkout.selectChange(amount);
     this.player.hands.triggerHandOver();
     this.audio.playRegisterDrawer();
     if (!res.exactMatch) {
+      this.state.wrongChangeCount += 1;
       this.state.wagesEarned = Math.max(0, this.state.wagesEarned - 5);
       this.ui.showSubtitle(d.speakers.system, d.v2.alerts.wrongChange, 3500);
+      if (this.state.wrongChangeCount >= 3) {
+        this.triggerV2Ending('E15'); // Bankrupt Register Deficit!
+        return;
+      }
     }
     this.world.updateRegisterDisplay(`CHG $${amount}`, 'HAND BAG');
   }
 
   private handleCompleteHandBag(): void {
     const shopper = this.checkout.activeShopper;
-    if (!shopper) return;
+    if (!shopper || this.jumpscare.isActive()) return;
     const d = getDict();
+    const shiftCfg = getShiftConfig(this.state.shiftNumber || 1);
     this.player.hands.triggerHandOver();
     this.audio.playBagRustle();
 
@@ -807,35 +1277,56 @@ export class GameEngine {
 
     const departingActor = shopper.actorId;
     const departingCompanion = shopper.companionActorId;
+    this.detachShopperMask();
+    this.actors.setUncannyBehavior(departingActor, 'none');
     this.clearCounterItems(shopper);
     this.checkout.clear();
     this.world.setCounterOrderVisuals(false, 'none', 0);
+    this.world.setCounterWetClumpVisible(false);
     this.world.setUvCashHighlight(false, false);
 
     if (tell === 'nv_invisible') {
       // q2_nv_student: Staying calm and serving with eyes down awards +$25!
+      const wage = Math.round(25 * shiftCfg.wageMultiplier);
       this.state.customersServed += 1;
       this.state.trust += 1;
-      this.state.wagesEarned += 25;
+      this.state.wagesEarned += wage;
       this.state.composure = 100;
-      this.world.updateRegisterDisplay('+$25.00', 'CALM SERVE');
+      this.world.updateRegisterDisplay(`+$${wage}.00`, 'CALM SERVE');
       this.ui.setAlert(null);
       this.ui.showSubtitle(d.speakers.system, d.v4.nvStayCalmServed, 4500);
     } else if (wasAnomaly) {
-      // FATAL MISTAKE: Served an Anomaly instead of polite refusal / hiding!
+      // FATAL MISTAKE: Served an Anomaly instead of kicking out / hiding -> TRUE FACE-LOCK JUMPSCARE!
       this.state.anomaliesMissed += 1;
-      this.addStrike(d.v2.alerts.strikeAnomaly);
-      if (this.state.chapter === 'ending') return;
-      if (tell === 'full_name_lure') this.triggerRuleViolation('R01');
-      else if (tell === 'leaf_money') this.triggerRuleViolation('R04');
-      else if (tell === 'back_head_twist') this.triggerRuleViolation('R02');
-      else this.triggerScare('microwaveLunge');
+      this.state.queueIndex += 1;
+      if (departingCompanion) this.actors.hide(departingCompanion);
+      if (this.state.leafMoneyKept >= 3) {
+        this.triggerTrueJumpscare(departingActor, 'leaf_collector', { ending: 'E21' });
+        return;
+      }
+      const fatalEnding: V2EndingCode | undefined =
+        tell === 'full_name_lure'
+          ? 'E17'
+          : this.state.strikes + 1 >= this.state.maxStrikes
+            ? 'E03'
+            : undefined;
+      this.triggerTrueJumpscare(departingActor, `served_${tell}`, {
+        ending: fatalEnding,
+        strikeReason: d.v2.alerts.strikeAnomaly,
+        advanceQueue: true,
+      });
+      return;
     } else {
       // Verified Human Served Cleanly!
+      const wage = Math.round(20 * shiftCfg.wageMultiplier);
+      this.state.consecutiveHumanKicks = 0;
+      if (departingActor === 'wattan') {
+        this.state.wattanClue = true;
+      }
       this.state.customersServed += 1;
       this.state.trust += 1;
-      this.state.wagesEarned += 20;
-      this.world.updateRegisterDisplay('+$20.00', 'THANK YOU');
+      this.state.wagesEarned += wage;
+      this.world.updateRegisterDisplay(`+$${wage}.00`, 'THANK YOU');
     }
 
     this.state.queueIndex += 1;
@@ -859,16 +1350,18 @@ export class GameEngine {
     }
   }
 
-  private addStrike(reason: string): void {
+  private addStrike(reason: string, fromJumpscare = false): void {
     this.state.strikes += 1;
     this.state.violations += 1;
     this.state.awareness += 2;
-    this.audio.playScareSting('high');
-    this.player.addCameraShake(settingsStore.get().reducedIntensity ? 0.03 : 0.085, 0.55);
+    if (!fromJumpscare) {
+      this.audio.playScareSting('high');
+      this.player.addCameraShake(settingsStore.get().reducedIntensity ? 0.03 : 0.085, 0.55);
+    }
     this.ui.setAlert(`${reason} (${this.state.strikes}/${this.state.maxStrikes})`);
 
     if (this.state.strikes >= this.state.maxStrikes) {
-      this.triggerV2Ending('E03'); // TERMINATED: 3 STRIKES!
+      this.triggerV2Ending('E03'); // TERMINATED: MAX STRIKES!
     }
   }
 
@@ -1006,10 +1499,14 @@ export class GameEngine {
               this.checkout.totalItems > 0
                 ? this.checkout.baggedCount / this.checkout.totalItems
                 : 0;
-            const isLeaf =
-              this.checkout.activeShopper?.tell === 'leaf_money' ||
-              this.checkout.activeShopper?.tell === 'back_head_twist';
-            this.world.setCounterOrderVisuals(!allBagged, isLeaf ? 'leaf' : 'cash', ratio);
+            const payKind = this.getShopperPaymentKind(this.checkout.activeShopper);
+            this.world.setCounterOrderVisuals(!allBagged, payKind, ratio);
+            if (
+              this.checkout.activeShopper?.tell === 'bait_switch_3am' &&
+              this.baitSwitchTriggeredForId !== this.checkout.activeShopper.id
+            ) {
+              this.triggerClockHorrorEvent('03:00_bait_switch');
+            }
             const prog = d.v2.hud.bagProgress
               .replace('{done}', String(this.checkout.baggedCount))
               .replace('{total}', String(this.checkout.totalItems));
@@ -1237,6 +1734,11 @@ export class GameEngine {
           this.openBranchD();
           return;
         }
+        // E13: Resign Before Dawn if player rang service bell 2+ times after 02:00 AM and opens unlocked front door
+        if (this.state.shiftMinutes >= 120 && this.bellRingCount >= 2 && !this.state.frontDoorLocked) {
+          this.triggerV2Ending('E13');
+          return;
+        }
         this.state.frontDoorLocked = !this.state.frontDoorLocked;
         this.world.setFrontDoorLocked(this.state.frontDoorLocked);
         break;
@@ -1348,11 +1850,29 @@ export class GameEngine {
         this.ui.showSubtitle(d.speakers.player, d.encounters.staffPhotoClue, 5200);
         break;
 
+      case 'blackout_flashlight':
+        this.audio.playSwitchClick();
+        this.setFlashlightEquipped(!this.flashlightEquipped);
+        this.ui.showSubtitle(d.speakers.player, d.v5.flashlightLabel, 2800);
+        break;
+
       case 'fuse_breaker':
         this.audio.playSwitchClick();
-        if (this.state.chapter === 'boss_lockdown' && this.state.breakerTripped) {
+        if (this.state.blackoutActive) {
+          this.state.blackoutActive = false;
+          this.state.breakerTripped = false;
+          this.blackoutFailTimer = 0;
+          this.world.setMidShiftBlackout(false);
+          this.audio.playPowerUp();
+          this.actors.hide('watcher');
+          this.state.wagesEarned += 10;
+          this.state.evidence += 1;
+          this.ui.setAlert(null);
+          this.ui.showSubtitle(d.speakers.system, d.boss.phase2.breakerResetDone, 4000);
+        } else if (this.state.chapter === 'boss_lockdown' && this.state.breakerTripped) {
           this.state.breakerTripped = false;
           this.world.setLockdownMode(false, true);
+          this.audio.playPowerUp();
           this.ui.setAlert(d.boss.phase2.registerObjective);
           this.ui.showSubtitle(d.speakers.system, d.boss.phase2.breakerResetDone, 4500);
         }
@@ -1507,7 +2027,10 @@ export class GameEngine {
         },
         {
           label: b.choices[1].label,
-          onSelect: () => this.triggerRuleViolation('R08'),
+          onSelect: () => {
+            this.world.setFrontDoorOpen(true);
+            this.triggerTrueJumpscare('outside', 'front_door_3am', { ending: 'E19' });
+          },
         },
         {
           label: b.choices[2].label,
@@ -1678,6 +2201,12 @@ export class GameEngine {
       return d.managerTerminal.statusLocked;
     }
     if (action === 'originalRecord') {
+      if (this.state.seenStaffPhoto && this.state.shiftMinutes > 0 && this.state.shiftMinutes < 180) {
+        this.state.originalRecordPrinted = true;
+        this.audio.playReceiptPrinter();
+        this.scheduleTimeout(() => this.triggerV2Ending('E24'), 650);
+        return d.managerTerminal.statusOriginalRecordPrinted;
+      }
       if (this.state.evidence >= 2 || this.state.wattanVerifiedCall) {
         this.state.originalRecordPrinted = true;
         this.audio.playReceiptPrinter();
@@ -1696,6 +2225,7 @@ export class GameEngine {
       this.state.scaresTriggered.push(scareId);
     }
     const reduced = settingsStore.get().reducedIntensity;
+    if (!reduced && scareId !== 'reflectionMismatch') this.player.hands.triggerJumpscareRecoil();
     this.audio.playScareSting(scareId === 'reflectionMismatch' ? 'low' : 'high');
     this.player.addCameraShake(reduced ? 0.02 : 0.075, 0.5);
 
@@ -1771,18 +2301,56 @@ export class GameEngine {
     });
   }
 
-  private openBossFinalModal(): void {
-    const d = getDict();
-    const c = d.boss.phase3.choices;
-    const hasTruthReq =
-      !this.state.doubleClockOutTrap &&
-      ((this.state.evidence >= 2 && this.state.trust >= 1) || this.state.wattanVerifiedCall);
+  private completeShiftClearEnding(destroyedFakeArchive: boolean): void {
+    const curShift = this.state.shiftNumber || 1;
+    recordShiftCleared(curShift);
+
     const allShelvesFull = Object.values(this.state.shelfStock).every((v) => v >= 2);
     const isPerfectS =
       this.state.strikes === 0 &&
       this.state.anomaliesMissed === 0 &&
       this.state.anomaliesRejected >= 3 &&
       allShelvesFull;
+
+    if (this.state.leafMoneyKept >= 3) {
+      this.triggerV2Ending('E21');
+      return;
+    }
+    if (
+      destroyedFakeArchive &&
+      curShift >= 6 &&
+      this.state.strikes === 0 &&
+      (this.state.seenStaffPhoto || this.state.quarantinedUnlisted)
+    ) {
+      this.triggerV2Ending('E25'); // True Hidden Ending: Seal of Branch #04
+      return;
+    }
+    if (curShift >= 10) {
+      this.triggerV2Ending('E12'); // Overtime Master
+      return;
+    }
+    if (curShift === 5) {
+      this.triggerV2Ending('E11'); // Shift 5 Veteran
+      return;
+    }
+    if (this.state.wattanClue && this.state.wattanVerifiedCall && this.state.frontDoorLocked) {
+      this.triggerV2Ending('E22'); // Wattan's Protector
+      return;
+    }
+    if (destroyedFakeArchive) {
+      this.triggerV2Ending(isPerfectS ? 'E10' : 'E02');
+      return;
+    }
+    this.triggerV2Ending(isPerfectS ? 'E10' : 'E01');
+  }
+
+  private openBossFinalModal(): void {
+    const d = getDict();
+    const c = d.boss.phase3.choices;
+    const hasTruthReq =
+      !this.state.doubleClockOutTrap &&
+      ((this.state.evidence >= 2 && this.state.trust >= 1) || this.state.wattanVerifiedCall);
+    this.audio.playCustomerBark('boss_calm');
 
     this.ui.openChoiceModal({
       title: d.boss.phase3.title,
@@ -1802,8 +2370,7 @@ export class GameEngine {
           hint: c.refuse.hint,
           onSelect: () => {
             if (this.state.doubleClockOutTrap) this.triggerV2Ending('E04');
-            else if (isPerfectS) this.triggerV2Ending('E10');
-            else this.triggerV2Ending('E01');
+            else this.completeShiftClearEnding(false);
           },
         },
         {
@@ -1813,9 +2380,9 @@ export class GameEngine {
             if (hasTruthReq) {
               this.state.originalRecordPrinted = true;
               this.audio.playReceiptPrinter();
-              this.triggerV2Ending(isPerfectS ? 'E10' : 'E02');
+              this.completeShiftClearEnding(true);
             } else {
-              this.triggerV2Ending('E01');
+              this.completeShiftClearEnding(false);
             }
           },
         },
@@ -1843,11 +2410,7 @@ export class GameEngine {
   // =========================================================================
   // LIVE CCTV + NIGHT VISION ANOMALY RENDERING
   // =========================================================================
-  private renderCctvToSurface(
-    camIndex: number,
-    targetCanvas: HTMLCanvasElement,
-    anomalyEl: HTMLElement | null = null
-  ): void {
+  private buildCctvRenderConfig(camIndex: number) {
     const camDef = this.world.cctvCameras[camIndex] || this.world.cctvCameras[0];
     const d = getDict();
     const nv = this.state.cctvNightVision;
@@ -1866,8 +2429,6 @@ export class GameEngine {
     else if (this.state.chapter === 'shift_chime') note = d.cctv.anomalyNotes.outsideWaiting;
     else if (this.state.chapter === 'boss_lockdown') note = d.cctv.anomalyNotes.bossMoving;
 
-    if (anomalyEl) anomalyEl.textContent = note;
-
     const student = this.actors.get('student').root;
     const child = this.actors.get('child').root;
     const redGuest = this.actors.get('red_guest').root;
@@ -1879,44 +2440,64 @@ export class GameEngine {
     const prevDupTwist = dupClerk.headTwist;
     const prevHandsVis = this.player.hands.root.visible;
 
+    const hooks = {
+      onBeforeCctvRender: (_idx: number, cam: THREE.PerspectiveCamera, isNv: boolean) => {
+        this.player.hands.root.visible = false;
+        // Show 3rd-person Clerk avatar on CCTV at player's live position & facing!
+        clerkProxy.position.set(this.player.position.x, 0, this.player.position.z);
+        clerkProxy.rotation.y = this.player.yaw + Math.PI;
+        clerkProxy.visible = !this.state.playerHiding;
+
+        if (shopper?.tell === 'nv_invisible' && isNv) {
+          student.visible = false; // Vanishes completely in Night Vision!
+        }
+        child.visible = false; // Phantom child never appears on CCTV!
+        if (redGuest.visible) {
+          redGuest.lookAt(cam.position.x, redGuest.position.y, cam.position.z);
+        }
+        if (shopper?.tell === 'back_head_twist' && isNv && dupClerk.headBone) {
+          dupClerk.headBone.rotation.y += Math.PI;
+        }
+      },
+      onAfterCctvRender: () => {
+        this.player.hands.root.visible = prevHandsVis;
+        clerkProxy.visible = false;
+        student.visible = prevStudentVis;
+        child.visible = prevChildVis;
+        redGuest.rotation.y = prevRedRot;
+        dupClerk.headTwist = prevDupTwist;
+      },
+    };
+
+    return {
+      camDef,
+      note,
+      delayed,
+      nv,
+      statusTag: delayed ? d.cctv.delayedShort : d.cctv.liveShort,
+      hooks,
+    };
+  }
+
+  private renderCctvToSurface(
+    camIndex: number,
+    targetCanvas: HTMLCanvasElement,
+    anomalyEl: HTMLElement | null = null
+  ): void {
+    const cfg = this.buildCctvRenderConfig(camIndex);
+    if (anomalyEl) anomalyEl.textContent = cfg.note;
+
     this.cctvRenderer.renderToCanvas(
       this.renderer,
       this.scene,
-      camDef,
+      cfg.camDef,
       camIndex,
       targetCanvas,
-      note,
-      delayed,
-      {
-        onBeforeCctvRender: (_idx, cam, isNv) => {
-          this.player.hands.root.visible = false;
-          // Show 3rd-person Clerk avatar on CCTV at player's live position & facing!
-          clerkProxy.position.set(this.player.position.x, 0, this.player.position.z);
-          clerkProxy.rotation.y = this.player.yaw + Math.PI;
-          clerkProxy.visible = !this.state.playerHiding;
-
-          if (shopper?.tell === 'nv_invisible' && isNv) {
-            student.visible = false; // Vanishes completely in Night Vision!
-          }
-          child.visible = false; // Phantom child never appears on CCTV!
-          if (redGuest.visible) {
-            redGuest.lookAt(cam.position.x, redGuest.position.y, cam.position.z);
-          }
-          if (shopper?.tell === 'back_head_twist' && isNv && dupClerk.headBone) {
-            dupClerk.headBone.rotation.y += Math.PI;
-          }
-        },
-        onAfterCctvRender: () => {
-          this.player.hands.root.visible = prevHandsVis;
-          clerkProxy.visible = false;
-          student.visible = prevStudentVis;
-          child.visible = prevChildVis;
-          redGuest.rotation.y = prevRedRot;
-          dupClerk.headTwist = prevDupTwist;
-        },
-      },
-      delayed ? d.cctv.delayedShort : d.cctv.liveShort,
-      nv
+      cfg.note,
+      cfg.delayed,
+      cfg.hooks,
+      cfg.statusTag,
+      cfg.nv
     );
   }
 
@@ -1929,20 +2510,36 @@ export class GameEngine {
   }
 
   private renderDeskCrtFrame(): void {
-    this.renderCctvToSurface(this.counterCctvCamIndex, this.world.counterCctvCanvas, null);
-    this.world.markCounterCctvDirty();
+    const cfg = this.buildCctvRenderConfig(this.counterCctvCamIndex);
+    const feedTex = this.cctvRenderer.renderToTarget(
+      this.renderer,
+      this.scene,
+      cfg.camDef,
+      this.counterCctvCamIndex,
+      cfg.hooks,
+      cfg.nv
+    );
+    this.world.setDeskCrtFeed(
+      feedTex,
+      cfg.camDef.id,
+      cfg.note,
+      cfg.delayed,
+      cfg.statusTag,
+      cfg.nv
+    );
   }
 
   // =========================================================================
   // MAIN SIMULATION & RENDER LOOP
   // =========================================================================
   private loop(now: number): void {
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const rawDt = Math.max(0.0001, (now - this.lastTime) / 1000);
+    const dt = Math.min(0.05, rawDt);
     this.lastTime = now;
     this.elapsed += dt;
 
-    if (dt > 0) {
-      this.fpsSamples.push(1 / dt);
+    if (rawDt > 0) {
+      this.fpsSamples.push(1 / rawDt);
       if (this.fpsSamples.length > 30) this.fpsSamples.shift();
       this.currentFps = Math.round(
         this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length
@@ -1966,18 +2563,53 @@ export class GameEngine {
       this.updateInEngineOpening(dt);
     } else if (inGameplay) {
       const frame = this.input.consumeFrame();
+      this.jumpscare.update(dt);
+      const jsActive = this.jumpscare.isActive();
+
       this.player.hands.setHeldState(this.held !== null, this.held?.kind === 'crate');
       const anomalyInStore = Boolean(
         this.checkout.activeShopper?.isAnomaly ||
           this.activeChase ||
+          this.state.blackoutActive ||
           this.state.chapter.startsWith('boss_') ||
           this.state.flyingAnomalyActive
       );
       this.world.setAnomalyPresent(anomalyInStore);
       this.audio.setAnomalyDetune(anomalyInStore);
 
-      if (!paused) {
-        this.player.update(dt, frame, this.world.colliders, this.fridgeGrabActive ? 0.1 : 1.0);
+      const tensionLevel = jsActive
+        ? 1.0
+        : this.activeChase || this.state.blackoutActive || this.redGuestHideTimer > 0
+          ? 0.88
+          : anomalyInStore
+            ? 0.68
+            : this.checkout.activeShopper
+              ? 0.35
+              : 0.1;
+      this.audio.setTensionLevel(tensionLevel, this.state.shiftMinutes);
+
+      if (!paused && !jsActive) {
+        const wantCloseUp =
+          !this.player.isHiding &&
+          (this.debugInspectOverride ||
+            this.input.isRightMouseInspect() ||
+            (frame.inspecting && this.held === null));
+        this.state.inspectingCloseUp = wantCloseUp;
+        this.player.setInspecting(wantCloseUp);
+        this.player.setHorrorState(this.state.composure, this.player.isHiding);
+
+        const targetIsScreen =
+          this.currentTarget?.kind === 'counter_cctv' || this.currentTarget?.kind === 'register';
+        this.player.hands.setReactionPose(
+          this.player.isHiding ? 'hide_peek' : this.state.composure < 45 ? 'fear_tremble' : null
+        );
+        this.player.update(
+          dt,
+          frame,
+          this.world.colliders,
+          this.fridgeGrabActive ? 0.1 : 1.0,
+          targetIsScreen
+        );
         this.audio.updateListener(this.player.position, this.player.getForwardXZ());
 
         if (this.inspectSpin && this.held?.item) {
@@ -2040,7 +2672,8 @@ export class GameEngine {
           totalPrice: this.checkout.totalPrice,
           tenderedCash: s.tenderedCash,
           expectedChange: s.expectedChange,
-        };
+          changeOptions: getChangeOptionsForCheckout(s.expectedChange),
+        } as typeof checkoutHudInfo & { changeOptions: number[] };
       }
       this.ui.updateHud(
         this.state,
@@ -2060,9 +2693,9 @@ export class GameEngine {
           this.renderCctvFrame(this.ui.getCctvRefs().camIndex);
         }
       } else if (!paused) {
-        // Throttle countertop CRT readPixels to 1.25s so main gameplay loop stays silky 60 FPS!
+        // Update live GPU CRT feed on 1.0s cadence (zero readRenderTargetPixels CPU stalls)
         this.deskCctvAccum += dt;
-        const deskInterval = settingsStore.get().reflections ? 1.25 : 2.0;
+        const deskInterval = this.isSoftwareGl ? 1.5 : settingsStore.get().reflections ? 0.9 : 1.5;
         if (this.deskCctvAccum >= deskInterval) {
           this.deskCctvAccum = 0;
           this.renderDeskCrtFrame();
@@ -2070,8 +2703,19 @@ export class GameEngine {
       }
     }
 
-    this.world.update(dt, this.elapsed, settingsStore.get().reducedIntensity);
-    this.actors.update(dt, this.elapsed, inGameplay && paused);
+    const simDt = this.state.chapter === 'opening' ? Math.min(0.25, rawDt) : dt;
+    this.camera.getWorldDirection(this.tmpCamLookDir);
+    const lookingDownCounter =
+      inGameplay && (this.tmpCamLookDir.y < -0.22 || this.player.isLookingAtCounterScreen());
+    this.world.update(simDt, this.elapsed, settingsStore.get().reducedIntensity);
+    this.actors.update(
+      simDt,
+      this.elapsed,
+      inGameplay && paused,
+      this.player.position,
+      this.tmpCamLookDir,
+      lookingDownCounter
+    );
     this.renderer.render(this.scene, this.camera);
 
     requestAnimationFrame((t) => this.loop(t));
@@ -2088,8 +2732,8 @@ export class GameEngine {
     return -1;
   }
 
-  private updateInEngineOpening(dt: number): void {
-    this.openingElapsed += dt;
+  private updateInEngineOpening(_dt: number): void {
+    this.openingElapsed = Math.max(0, (performance.now() - this.openingStartMs) / 1000);
     const t = this.openingElapsed;
     const sway = Math.sin(t * 2.6) * 0.015;
 
@@ -2107,7 +2751,7 @@ export class GameEngine {
       const cz = 15.4 + (5.6 - 15.4) * s;
       this.camera.position.set(cx, 1.66 + Math.abs(Math.sin(t * 5.2)) * 0.024, cz);
       const lx = 0 + (-4.35 - 0) * s;
-      const lz = 10.0 + (3.85 - 10.0) * s;
+      const lz = 10.0 + (1.98 - 10.0) * s;
       this.camera.lookAt(lx, 1.55 + sway, lz);
     } else if (t < 12.5) {
       // Beat 2: Outgoing Manager hands over the shift across the checkout counter
@@ -2118,10 +2762,10 @@ export class GameEngine {
       const cx = -3.4 + (-4.45 - -3.4) * Math.min(1, u * 2.2);
       const cz = 5.6 + (5.15 - 5.6) * Math.min(1, u * 2.2);
       this.camera.position.set(cx, 1.66 + sway * 0.4, cz);
-      // Glance slightly toward Time Clock (-8.68, 1.5, 2.55) then back at Manager (-4.35, 1.54, 3.85)
+      // Glance slightly toward Time Clock (-8.68, 1.5, 2.55) then back at Manager (-4.35, 1.54, 1.98)
       const lookClock = u > 0.45 && u < 0.78 ? Math.sin(((u - 0.45) / 0.33) * Math.PI) * 0.55 : 0;
       const lx = -4.35 * (1 - lookClock) + -7.6 * lookClock;
-      const lz = 3.85 * (1 - lookClock) + 2.65 * lookClock;
+      const lz = 1.98 * (1 - lookClock) + 2.65 * lookClock;
       this.camera.lookAt(lx, 1.54, lz);
     } else {
       // Beat 3: Outgoing Supervisor turns and walks out into the typhoon storm; Lin Mo steps behind register
@@ -2129,10 +2773,13 @@ export class GameEngine {
         this.openingManagerLeft = true;
         this.world.setFrontDoorOpen(true);
         this.audio.playDoorChime();
+        this.actors.setTalking('duplicate_clerk', false);
         this.actors.setCarryingBasket('duplicate_clerk', false);
         this.actors.walkPath(
           'duplicate_clerk',
           [
+            [-2.65, 2.05],
+            [-2.65, 4.2],
             [-1.8, 5.6],
             [0.0, 9.5],
             [0.0, 11.6],
@@ -2206,8 +2853,22 @@ export class GameEngine {
         highlightColor = 0xff9f43;
       }
     } else if (this.state.chapter === 'kopdes_queue') {
+      // On Shift 2+ without Assist Mode, hide hand-holding checkout step waypoints after shopper #1
+      const showCheckoutWaypoints =
+        (this.state.shiftNumber || 1) <= 1 ||
+        this.state.assistMode === true ||
+        this.state.queueIndex === 0;
       const shopper = this.checkout.activeShopper;
-      if (shopper && this.checkout.phase !== 'browsing' && this.checkout.phase !== 'idle') {
+      if (this.state.blackoutActive) {
+        targetId = 'fuse_breaker';
+        label = d.props.fuseBreaker;
+        highlightColor = 0xff5e57;
+      } else if (
+        showCheckoutWaypoints &&
+        shopper &&
+        this.checkout.phase !== 'browsing' &&
+        this.checkout.phase !== 'idle'
+      ) {
         if (this.held?.item && !this.held.item.scanned) {
           targetId = 'scanner';
           label = getLocale() === 'zh' ? '扫码器扫描 [E]' : 'Scan Item Here [E]';
@@ -2351,18 +3012,137 @@ export class GameEngine {
       this.heartbeatAccum = 0;
     }
 
-    // q2_nv_student: Staring at his face > 3.5s drains Composure! Look down at scanner/bag to stay calm.
+    // Track breath exhaustion inside Louver Cabinet -> E23 if exhausted 3x while threat is active
+    const threatWaiting = Boolean(this.activeChase || this.redGuestHideTimer > 0 || this.state.blackoutActive);
+    if (this.state.playerHiding && threatWaiting && this.state.breathStamina <= 0.5) {
+      if (!this.breathWasZero) {
+        this.breathWasZero = true;
+        this.breathExhaustCount += 1;
+        if (this.breathExhaustCount >= 3) {
+          const threatActor = this.activeChase?.entity ?? (this.redGuestHideTimer > 0 ? 'red_guest' : 'watcher');
+          this.triggerTrueJumpscare(threatActor, 'cabinet_breath_exhausted', { ending: 'E23' });
+          return;
+        }
+      }
+    } else if (this.state.breathStamina > 25) {
+      this.breathWasZero = false;
+    }
+
+    // Proximity Heartbeat Audio for nearest stalking entity
+    let nearestThreatDist: number | null = null;
+    if (this.activeChase) {
+      nearestThreatDist = this.player.position.distanceTo(
+        this.actors.get(this.activeChase.entity).root.position
+      );
+    } else if (this.redGuestHideTimer > 0) {
+      nearestThreatDist = this.player.position.distanceTo(this.actors.get('red_guest').root.position);
+    } else if (this.state.blackoutActive && this.actors.get('watcher').active) {
+      nearestThreatDist = this.player.position.distanceTo(this.actors.get('watcher').root.position);
+    } else if (this.state.chapter === 'boss_lockdown') {
+      nearestThreatDist = this.player.position.distanceTo(
+        this.actors.get('boss_manager').root.position
+      );
+    }
+    this.audio.setProximityHeartbeat(nearestThreatDist);
+
+    // 01:00 AM Shelf Peek Watcher hides quickly when spotted or zoomed in with [Q]
+    if (this.shelfPeekActive) {
+      this.shelfPeekTimer -= dt;
+      const watcherPos = this.actors.get('watcher').root.position;
+      const toWatcher = new THREE.Vector3()
+        .subVectors(watcherPos, this.player.position)
+        .setY(0)
+        .normalize();
+      this.camera.getWorldDirection(this.tmpCamLookDir);
+      const spotted =
+        this.tmpCamLookDir.dot(toWatcher) > (this.state.inspectingCloseUp ? 0.82 : 0.91);
+      if (spotted || this.shelfPeekTimer <= 0) {
+        this.shelfPeekActive = false;
+        this.actors.setLoopClipOverride('watcher', null);
+        this.actors.hide('watcher');
+        if (spotted) {
+          this.audio.playShelfCreak({ x: watcherPos.x, z: watcherPos.z }, this.player.position, this.player.yaw);
+          this.audio.playWhisperBehindEar(1);
+        }
+      }
+    }
+
+    // 02:30 AM Window Peeker timeout
+    if (this.windowPeekerActive) {
+      this.windowPeekerTimer -= dt;
+      if (this.windowPeekerTimer <= 0) {
+        this.windowPeekerActive = false;
+        this.actors.setLoopClipOverride('outside', null);
+        this.actors.hide('outside');
+      }
+    }
+
+    // 02:00 AM Mid-Shift Blackout countdown -> E20 Prey in the Dark if ignored or caught sprinting near stalker
+    if (this.state.blackoutActive) {
+      this.blackoutFailTimer -= dt;
+      if (!this.activeChase && this.actors.get('watcher').active) {
+        const wDist = this.actors.moveToward(
+          'watcher',
+          this.state.playerHiding ? 1.5 : this.player.position.x,
+          this.state.playerHiding ? 0.5 : this.player.position.z,
+          isSprinting ? 2.25 : 1.05,
+          dt,
+          this.world.colliders
+        );
+        if (!this.state.playerHiding && wDist < 0.95) {
+          this.triggerTrueJumpscare('watcher', 'blackout_caught', { ending: 'E20' });
+          return;
+        }
+      }
+      if (this.blackoutFailTimer <= 0) {
+        this.triggerTrueJumpscare('watcher', 'blackout_timeout', { ending: 'E20' });
+        return;
+      }
+    }
+
+    // E16: Ignored Customer Queue on Shift 2+ (> 95s stalling after arriving at counter)
     const activeShopper = this.checkout.activeShopper;
-    if (activeShopper?.tell === 'nv_invisible' && this.checkout.phase !== 'browsing' && !this.state.playerHiding) {
+    if (
+      activeShopper &&
+      this.checkout.phase !== 'idle' &&
+      this.checkout.phase !== 'browsing' &&
+      (this.state.shiftNumber || 1) >= 2 &&
+      !this.state.blackoutActive
+    ) {
+      this.shopperWaitSec += dt;
+      if (this.shopperWaitSec >= 95) {
+        this.triggerV2Ending('E16');
+        return;
+      }
+    } else {
+      this.shopperWaitSec = 0;
+    }
+
+    // Uncanny Face Stare: Staring at nv_invisible or cursed_mask drains Composure (faster during [Q] Close-Up!)
+    const drainsComposure =
+      activeShopper?.tell === 'nv_invisible' ||
+      activeShopper?.tell === 'cursed_mask_void' ||
+      activeShopper?.tell === 'cursed_mask_smile';
+    if (drainsComposure && activeShopper && this.checkout.phase !== 'browsing' && !this.state.playerHiding) {
       const lookDir = new THREE.Vector3();
       this.camera.getWorldDirection(lookDir);
       const toFace = new THREE.Vector3(-5.0, 1.56, 4.15).sub(this.camera.position).normalize();
-      if (lookDir.dot(toFace) > 0.935) {
-        this.state.composure = Math.max(0, this.state.composure - dt * 28.5);
+      const dotThresh = this.state.inspectingCloseUp ? 0.9 : 0.935;
+      const drainRate = this.state.inspectingCloseUp ? 42.0 : 28.5;
+      if (lookDir.dot(toFace) > dotThresh) {
+        this.state.composure = Math.max(0, this.state.composure - dt * drainRate);
         this.ui.setAlert(d.v4.composureWarning);
         if (this.state.composure <= 0) {
           this.state.composure = 100;
-          this.addStrike(d.v4.composureWarning);
+          this.state.queueIndex += 1;
+          this.clearCounterItems(activeShopper);
+          this.checkout.clear();
+          this.triggerTrueJumpscare(activeShopper.actorId, 'unblinking_stare', {
+            ending: (this.state.shiftNumber || 1) >= 2 || this.state.strikes >= 1 ? 'E18' : undefined,
+            strikeReason: d.v4.composureWarning,
+            advanceQueue: true,
+          });
+          return;
         }
       } else {
         this.state.composure = Math.min(100, this.state.composure + dt * 20);
@@ -2394,17 +3174,14 @@ export class GameEngine {
         this.redGuestHideTimer -= dt;
         if (this.redGuestHideTimer <= 0) {
           this.world.setLockdownMode(false, false);
-          this.addStrike(d.v2.alerts.strikeAnomaly);
-          if (this.state.chapter !== 'ending') {
-            this.clearCounterItems(activeShopper);
-            this.actors.hide(activeShopper.actorId);
-            this.checkout.clear();
-            this.world.setCounterOrderVisuals(false, 'none', 0);
-            this.state.queueIndex += 1;
-            this.scheduleTimeout(() => {
-              if (this.state.chapter === 'kopdes_queue') this.spawnNextQueueShopper();
-            }, 1200);
-          }
+          this.clearCounterItems(activeShopper);
+          this.checkout.clear();
+          this.world.setCounterOrderVisuals(false, 'none', 0);
+          this.state.queueIndex += 1;
+          this.triggerTrueJumpscare(activeShopper.actorId, 'red_guest_timeout', {
+            ending: 'E17',
+          });
+          return;
         }
       }
     }
@@ -2486,7 +3263,9 @@ export class GameEngine {
     if (this.fridgeGrabActive) {
       this.fridgeGrabTimeoutSec -= dt;
       if (this.fridgeGrabTimeoutSec <= 0) {
-        this.triggerV2Ending('E09'); // COLD STORAGE!
+        this.fridgeGrabActive = false;
+        this.ui.setEscapeMashVisible(false);
+        this.triggerTrueJumpscare('outside', 'cold_storage_fridge', { ending: 'E09' });
         return;
       }
     }
@@ -2556,17 +3335,26 @@ export class GameEngine {
           this.audio.playSpatialFootstep(pos, true);
         }
 
-        if (!protectedAtCounter && dist < 0.85) {
+        if (!protectedAtCounter && dist < 0.92) {
           const ruleId = this.activeChase.ruleId;
           const entity = this.activeChase.entity;
           this.actors.setTelegraphing(entity, false);
-          this.actors.hide(entity);
           this.activeChase = null;
           if (ruleId !== 'BOSS') {
             this.state.rulePhases[ruleId] = 'recovered';
-            this.addStrike(d.rules[ruleId].capturedReset);
-            if (this.state.chapter === 'ending') return;
+            const fatalCode: V2EndingCode | undefined =
+              this.state.strikes + 1 >= this.state.maxStrikes
+                ? 'E03'
+                : ruleId === 'R08'
+                  ? 'E19'
+                  : undefined;
+            this.triggerTrueJumpscare(entity, `chase_caught_${ruleId}`, {
+              ending: fatalCode,
+              strikeReason: d.rules[ruleId].capturedReset,
+            });
+            return;
           }
+          this.actors.hide(entity);
           this.player.teleport(-5.0, 1.65, Math.PI, -0.05);
         } else if (this.activeChase.remainingSec <= 0) {
           const rid = this.activeChase.ruleId;
@@ -2755,6 +3543,8 @@ export class GameEngine {
         return d.props.staffPhoto;
       case 'wet_footprints':
         return d.props.wetFootprints;
+      case 'blackout_flashlight':
+        return d.v5.flashlightLabel;
       case 'fuse_breaker':
         return d.props.fuseBreaker;
       case 'entrance_sensor':
@@ -2783,10 +3573,39 @@ export class GameEngine {
           y: Number(this.player.position.y.toFixed(2)),
           z: Number(this.player.position.z.toFixed(2)),
         },
+        playerYaw: Number(this.player.yaw.toFixed(3)),
+        playerPitch: Number(this.player.pitch.toFixed(3)),
+        cameraFov: Number(this.camera.fov.toFixed(1)),
+        jumpscareActive: this.jumpscare.isActive(),
+        jumpscarePhase: this.jumpscare.getPhase(),
+        allEndingCodes: ALL_V2_ENDINGS,
         activeChase: this.activeChase ? this.activeChase.ruleId : null,
         loadedAudioCount: this.audio.getLoadedSampleCount(),
       }),
       setLocale: (code: LocaleCode) => setLocale(code),
+      selectShift: (shiftNum: number) => {
+        setHighestUnlockedShift(shiftNum);
+        this.selectedShiftNumber = shiftNum;
+        this.ui.setSelectedShift(shiftNum);
+      },
+      triggerJumpscare: (
+        actorId: ActorId = 'red_guest',
+        reason = 'debug_test',
+        ending?: V2EndingCode
+      ) => this.triggerTrueJumpscare(actorId, reason, { ending }),
+      triggerClockEvent: (
+        ev:
+          | '01:00_shelf_peek'
+          | '02:00_blackout'
+          | '02:30_window_slam'
+          | '03:00_bait_switch'
+          | '04:30_sabotage'
+      ) => this.triggerClockHorrorEvent(ev),
+      setInspecting: (active: boolean) => {
+        this.debugInspectOverride = active;
+        this.state.inspectingCloseUp = active;
+        this.player.setInspecting(active);
+      },
       jumpToChapter: (ch: ChapterId) => {
         this.ui.closeModal();
         this.ui.setHudVisible(true);

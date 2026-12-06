@@ -8,3 +8,5 @@ tests/e2e/video_frames/
 *.log
 .DS_Store
 Thumbs.db
+
+scripts/qa/out/

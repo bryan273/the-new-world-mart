@@ -231,8 +231,28 @@ test.describe('PENGUIN MART · 企鹅便利店 V4.0 Gold Master - Full E2E QA', 
     await page.locator('#btn-end-title').click();
     await page.locator('#btn-endings-gallery').click();
     await expect(page.locator('#gallery-modal .gallery-card.unlocked')).toHaveCount(10);
+    await expect(page.locator('#gallery-modal .gallery-card')).toHaveCount(25);
     await page.waitForTimeout(300);
     await shot(page, '12_endings_gallery_10_of_10.png');
+    await page.locator('#gallery-modal button').first().click().catch(async () => {
+      await page.keyboard.press('Escape');
+    });
+
+    // Unlock remaining V5 endings E11..E25 and verify 25/25 Atlas Gallery!
+    const v5Codes = [
+      'E11', 'E12', 'E13', 'E14', 'E15',
+      'E16', 'E17', 'E18', 'E19', 'E20',
+      'E21', 'E22', 'E23', 'E24', 'E25',
+    ] as const;
+    for (const code of v5Codes) {
+      await page.evaluate((c) => window.__GAME_DEBUG__.triggerV2Ending(c), code);
+      await expect(page.locator('#ending-screen')).toBeVisible();
+    }
+    await page.locator('#btn-end-title').click();
+    await page.locator('#btn-endings-gallery').click();
+    await expect(page.locator('#gallery-modal .gallery-card.unlocked')).toHaveCount(25);
+    await page.waitForTimeout(300);
+    await shot(page, '12b_endings_gallery_25_of_25.png');
 
     expect(errors).toEqual([]);
   });
@@ -260,10 +280,113 @@ test.describe('PENGUIN MART · 企鹅便利店 V4.0 Gold Master - Full E2E QA', 
     await expect(page.locator('.joy-zone')).toBeVisible();
     await expect(page.locator('#btn-polite-refusal')).toBeVisible();
     await expect(page.locator('#btn-uv-light')).toBeVisible();
+    await expect(page.locator('#btn-touch-uv')).toBeHidden();
+    await expect(page.locator('#btn-hud-interact')).toBeVisible();
+    await expect(page.locator('#subtitle-box')).toBeVisible();
+
+    const mobileHudMetrics = await page.evaluate(() => {
+      const uvButtons = Array.from(document.querySelectorAll('button'))
+        .filter((b) => {
+          const s = getComputedStyle(b);
+          const r = b.getBoundingClientRect();
+          return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity || '1') > 0.2 && r.width > 16 && r.height > 14;
+        })
+        .map((b) => b.innerText.trim())
+        .filter((t) => t.includes('[V]') || t.includes('紫外') || t.includes('UV'));
+      const promptRect = document.querySelector('#btn-hud-interact')?.getBoundingClientRect();
+      const subRect = document.querySelector('#subtitle-box')?.getBoundingClientRect();
+      const quickbarRect = document.querySelector('.counter-quickbar')?.getBoundingClientRect();
+      return {
+        uvButtonCount: uvButtons.length,
+        promptSubtitleGap: promptRect && subRect ? subRect.top - promptRect.bottom : -1,
+        quickbarGap: promptRect && quickbarRect ? quickbarRect.bottom - promptRect.top : 0,
+      };
+    });
+    expect(mobileHudMetrics.uvButtonCount).toBe(1);
+    expect(mobileHudMetrics.promptSubtitleGap).toBeGreaterThanOrEqual(10);
     await shot(page, '16_mobile_landscape.png');
 
     expect(errors).toEqual([]);
     await context.close();
+  });
+
+  test('Gate 5: V5 True 5-Stage Jumpscare, Close-Up [Q] Zoom, Shift 2 Anti-Spoiler, Clock Horror Events & ID VO', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    page.on('pageerror', (e) => errors.push(String(e)));
+
+    await page.goto('/');
+    await expect(page.locator('#title-screen')).toBeVisible();
+    await expect(page.locator('#title-shift-selector')).toBeVisible();
+
+    // Switch to Shift 2 (no auto-spoiler pinboard) and Indonesian locale
+    await page.evaluate(() => {
+      window.__GAME_DEBUG__.setLocale('id');
+      window.__GAME_DEBUG__.selectShift(2);
+    });
+    await page.locator('#btn-play').click();
+    await page.waitForTimeout(1650);
+    await page.locator('#btn-begin-shift').click();
+    await page.waitForTimeout(800);
+
+    let st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(st.shiftNumber).toBe(2);
+    expect(st.loadedAudioCount).toBeGreaterThanOrEqual(55);
+
+    // Verify Close-Up Inspection via real [Q] hold narrows FOV smoothly from 68 toward 48
+    await page.locator('#game-canvas').click({ position: { x: 400, y: 300 } });
+    await page.keyboard.down('KeyQ');
+    await page.waitForTimeout(450);
+    st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(st.cameraFov).toBeLessThan(56);
+    await page.keyboard.up('KeyQ');
+    await page.waitForTimeout(450);
+    st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(st.cameraFov).toBeGreaterThan(64);
+
+    // Spawn anomaly on Shift 2 & verify Pinboard Anti-Spoiler (0 glow-active items without Assist Mode!)
+    await page.evaluate(() => {
+      window.__GAME_DEBUG__.spawnQueueIndex(3);
+      window.__GAME_DEBUG__.fastArriveCounter();
+    });
+    await page.waitForTimeout(300);
+    const spoilerGlowCount = await page.locator('#hud-rule-pinboard .glow-active').count();
+    expect(spoilerGlowCount).toBe(0);
+
+    // Verify Scripted Clock Horror Events (01:00 Shelf Peek, 02:00 Blackout, 02:30 Window Slam, 03:00 Bait-Switch)
+    await page.evaluate(() => window.__GAME_DEBUG__.triggerClockEvent('02:00_blackout'));
+    await page.waitForTimeout(300);
+    st = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(st.blackoutActive).toBe(true);
+    await shot(page, '17a_v5_midshift_blackout.png');
+
+    // Trigger True 5-Stage Jumpscare and wait deterministically for PEAK_STRIKE regardless of SwiftShader FPS!
+    await page.evaluate(() => {
+      window.__GAME_DEBUG__.triggerClockEvent('02:30_window_slam');
+      window.__GAME_DEBUG__.triggerJumpscare('red_guest', 'e2e_true_jumpscare');
+    });
+    await page.waitForFunction(
+      () => window.__GAME_DEBUG__.getState().jumpscarePhase === 'PEAK_STRIKE',
+      { timeout: 5000 }
+    );
+    const peakSt = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(peakSt.jumpscareActive).toBe(true);
+    expect(peakSt.jumpscarePhase).toBe('PEAK_STRIKE');
+    await shot(page, '17b_v5_true_jumpscare_peak.png');
+
+    // Wait deterministically through HARD_BLACKOUT and verify clean recovery
+    await page.waitForFunction(
+      () => !window.__GAME_DEBUG__.getState().jumpscareActive,
+      { timeout: 6000 }
+    );
+    const resolvedSt = await page.evaluate(() => window.__GAME_DEBUG__.getState());
+    expect(resolvedSt.jumpscareActive).toBe(false);
+
+    expect(errors).toEqual([]);
   });
 });
 
@@ -285,10 +408,26 @@ declare global {
         v2EndingCode: string | null;
         shelfStock: Record<string, number>;
         playerPos: { x: number; y: number; z: number };
+        cameraFov: number;
+        shiftNumber: number;
+        blackoutActive: boolean;
+        jumpscareActive: boolean;
+        jumpscarePhase: string;
         rulePhases: Record<string, string>;
         loadedAudioCount: number;
       };
       setLocale: (code: 'zh' | 'en' | 'id' | 'vi') => void;
+      selectShift: (shiftNum: number) => void;
+      triggerJumpscare: (actorId?: string, reason?: string, ending?: string) => boolean;
+      triggerClockEvent: (
+        ev:
+          | '01:00_shelf_peek'
+          | '02:00_blackout'
+          | '02:30_window_slam'
+          | '03:00_bait_switch'
+          | '04:30_sabotage'
+      ) => void;
+      setInspecting: (active: boolean) => void;
       jumpToChapter: (ch: string) => void;
       spawnQueueIndex: (idx: number) => void;
       fastArriveCounter: () => void;
