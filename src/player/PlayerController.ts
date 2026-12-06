@@ -270,9 +270,10 @@ export class PlayerController {
 
     this.jumpscareSteppedThisTick = false;
 
-    // Look rotation
-    this.yaw -= input.lookDeltaX;
-    this.pitch = Math.max(-1.32, Math.min(1.32, this.pitch - input.lookDeltaY));
+    // Look rotation (scaled proportionally during Close-Up [Q] / RMB zoom for steady inspection)
+    const zoomLookScale = 1 - 0.3 * this.inspectBlend;
+    this.yaw -= input.lookDeltaX * zoomLookScale;
+    this.pitch = Math.max(-1.32, Math.min(1.32, this.pitch - input.lookDeltaY * zoomLookScale));
 
     // Close-Up Inspection FOV & forward lean interpolation (only update projection matrix while changing)
     const targetInspect = this.inspecting && !this.isHiding ? 1 : 0;
@@ -308,7 +309,7 @@ export class PlayerController {
     if (hasInput) {
       this.tmpMove.normalize();
       const inspectSlowdown = this.inspectBlend > 0.05 ? 1 - 0.35 * this.inspectBlend : 1;
-      const speed = (input.sprint && this.inspectBlend < 0.2 ? 6.5 : 4.3) * speedMult * inspectSlowdown;
+      const speed = (input.sprint && this.inspectBlend < 0.2 ? 5.65 : 3.85) * speedMult * inspectSlowdown;
       targetVx = this.tmpMove.x * speed;
       targetVz = this.tmpMove.z * speed;
     }

@@ -7,7 +7,7 @@ export const zh: LocaleDict = {
     play: '进入夜班',
     continueShift: '继续值守',
     settings: '设置',
-    controlsHint: 'WASD 移动 | 鼠标 环顾 | E 交互 | V 紫外验钞灯 | R 礼貌婉拒 | H 钻入百叶柜 | Tab 守则',
+    controlsHint: 'WASD 移动 | 鼠标/触控板 环顾 (按 [ / ] 调灵敏度) | E/左键 交互 | Q/右键 凝视细看 | V 紫外验钞灯 | R 礼貌婉拒 | H 钻百叶柜 | Tab 守则',
     open24Hours: '24小时营业 · 04号分店',
   },
   settings: {
@@ -1129,7 +1129,7 @@ export const zh: LocaleDict = {
     branchTag: '24小时营业 · 04号分店',
     fullscreenBtn: '全屏 [F]',
     exitFullscreenBtn: '退出全屏',
-    pointerLockHint: '点击画面锁定视角 · 按 Esc 释放鼠标操作按钮',
+    pointerLockHint: '点击锁定视角 · [ / ] 灵敏度 · Esc 菜单',
     skipIntroBtn: '跳过开场 >>',
     introSubtitles: [
       '台风夜零点，你冒雨赶到企鹅便利店 04 号分店，接手这份双倍时薪的通宵夜班。',

@@ -7,7 +7,7 @@ import {
   setLocale,
   SUPPORTED_LOCALES,
 } from '../i18n';
-import { getPenguinEmblemSvg } from '../core/BrandConfig';
+import { getCoBrandingBadgeHtml, getCreatorCreditsHtml, getPenguinEmblemSvg } from '../core/BrandConfig';
 import { applyPreset, GraphicsPreset, settingsStore, TouchMode } from '../core/Settings';
 import {
   ALL_V2_ENDINGS,
@@ -884,11 +884,12 @@ export class UIManager {
       this.heldEl.classList.add('hidden');
     }
 
-    if (promptLabel) {
-      this.promptBtn.textContent = `[E] ${promptLabel}`;
+    const effectivePrompt = checkoutMode !== 'none' ? null : promptLabel;
+    if (effectivePrompt) {
+      this.promptBtn.textContent = `[E] ${effectivePrompt}`;
       this.promptBtn.classList.remove('hidden');
       this.crosshairEl.classList.add('active');
-      this.touchInteractBtn.textContent = promptLabel;
+      this.touchInteractBtn.textContent = effectivePrompt;
     } else {
       this.promptBtn.classList.add('hidden');
       this.crosshairEl.classList.remove('active');
@@ -1036,6 +1037,10 @@ export class UIManager {
           <button class="btn" id="btn-settings">${d.titleScreen.settings}</button>
         </div>
         <p class="title-controls-hint">${d.titleScreen.controlsHint}</p>
+        <div class="title-cobrand-row" id="title-cobrand-badge">
+          ${getCoBrandingBadgeHtml(false)}
+          ${getCreatorCreditsHtml()}
+        </div>
       </div>
     `;
 
@@ -1147,6 +1152,7 @@ export class UIManager {
     this.returnModalAfterSettings = returnTo;
     this.activeModal = 'settings';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
     const s = settingsStore.get();
     const curLang = getLocale();
@@ -1203,7 +1209,10 @@ export class UIManager {
 
             <div class="setting-group">
               <h4>${d.settings.controls}</h4>
-              <div class="setting-row"><span>${d.settings.sensitivity}</span><input type="range" id="ctrl-sens" min="0.4" max="2.2" step="0.1" value="${s.lookSensitivity}" /></div>
+              <div class="setting-row">
+                <span>${d.settings.sensitivity} <b class="sens-value-pill" id="ctrl-sens-val">${s.lookSensitivity.toFixed(2)}x</b></span>
+                <input type="range" id="ctrl-sens" min="0.25" max="2.5" step="0.05" value="${s.lookSensitivity}" />
+              </div>
               <div class="setting-row"><label for="ctrl-invy">${d.settings.invertY}</label><input type="checkbox" id="ctrl-invy" ${s.invertY ? 'checked' : ''} /></div>
               <div class="setting-row">
                 <span>${d.settings.touchMode}</span>
@@ -1286,7 +1295,12 @@ export class UIManager {
     bindRange('#vol-amb', 'ambienceVolume');
     bindRange('#vol-sfx', 'sfxVolume');
     bindRange('#vol-voice', 'voiceVolume');
-    bindRange('#ctrl-sens', 'lookSensitivity');
+    this.modalHost.querySelector('#ctrl-sens')?.addEventListener('input', (e) => {
+      const val = Number((e.target as HTMLInputElement).value);
+      settingsStore.update({ lookSensitivity: val });
+      const pill = this.modalHost.querySelector('#ctrl-sens-val');
+      if (pill) pill.textContent = `${settingsStore.get().lookSensitivity.toFixed(2)}x`;
+    });
 
     this.modalHost.querySelector('#ctrl-touch')?.addEventListener('change', (e) => {
       settingsStore.update({ touchMode: (e.target as HTMLSelectElement).value as TouchMode });
@@ -1304,22 +1318,41 @@ export class UIManager {
     if (this.activeModal === 'title' || this.activeModal === 'opening' || this.activeModal === 'ending') return;
     this.activeModal = 'pause';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
+    const s = settingsStore.get();
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="pause-modal">
-        <div class="modal-card" style="max-width:420px;text-align:center">
-          <h2 class="modal-title" style="margin-bottom:16px">${d.hud.pausedTitle}</h2>
+        <div class="modal-card" style="max-width:440px;text-align:center">
+          <h2 class="modal-title" style="margin-bottom:14px">${d.hud.pausedTitle}</h2>
+          <div class="pause-quick-sens">
+            <div class="pause-quick-sens-row">
+              <span>${d.settings.sensitivity}</span>
+              <b class="sens-value-pill" id="pause-sens-val">${s.lookSensitivity.toFixed(2)}x</b>
+            </div>
+            <input type="range" id="pause-sens" min="0.25" max="2.5" step="0.05" value="${s.lookSensitivity}" style="width:100%" />
+          </div>
           <div style="display:flex;flex-direction:column;gap:10px">
             <button class="btn btn-primary" id="btn-resume">${d.hud.resume}</button>
             <button class="btn" id="btn-pause-settings">${d.titleScreen.settings}</button>
             <button class="btn" id="btn-pause-restart">${d.hud.restart}</button>
             <button class="btn btn-danger" id="btn-pause-title">${d.hud.backToTitle}</button>
           </div>
+          <div class="modal-cobrand-footer">
+            ${getCoBrandingBadgeHtml(true)}
+            ${getCreatorCreditsHtml()}
+          </div>
         </div>
       </div>
     `;
 
+    this.modalHost.querySelector('#pause-sens')?.addEventListener('input', (e) => {
+      const val = Number((e.target as HTMLInputElement).value);
+      settingsStore.update({ lookSensitivity: val });
+      const pill = this.modalHost.querySelector('#pause-sens-val');
+      if (pill) pill.textContent = `${settingsStore.get().lookSensitivity.toFixed(2)}x`;
+    });
     this.modalHost.querySelector('#btn-resume')?.addEventListener('click', () => this.closeModal());
     this.modalHost.querySelector('#btn-pause-settings')?.addEventListener('click', () => this.openSettings('pause'));
     this.modalHost.querySelector('#btn-pause-restart')?.addEventListener('click', () => {
@@ -1334,6 +1367,7 @@ export class UIManager {
   public openRulebook(scrambled: boolean): void {
     this.activeModal = 'rulebook';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
     const svgs = [
       `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="12" rx="2"/><circle cx="12" cy="11" r="2.5"/><path d="M8 21h8M12 17v4"/></svg>`,
@@ -1393,6 +1427,7 @@ export class UIManager {
     this.currentCctvCam = selectedCam;
     this.activeModal = 'cctv';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
     const names = [d.cctv.cams.cam01, d.cctv.cams.cam02, d.cctv.cams.cam03, d.cctv.cams.cam04];
 
@@ -1455,6 +1490,7 @@ export class UIManager {
   public openTerminal(snapshot: ShiftSnapshot): void {
     this.activeModal = 'terminal';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
     const status = this.terminalStatusText || d.managerTerminal.statusIdle;
 
@@ -1504,6 +1540,7 @@ export class UIManager {
   public openDeliveryManifest(): void {
     this.activeModal = 'manifest';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
 
     this.modalHost.innerHTML = `
@@ -1552,6 +1589,7 @@ export class UIManager {
     this.currentChoice = data;
     this.activeModal = 'choice';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="choice-modal">
@@ -1653,6 +1691,7 @@ export class UIManager {
   public openEndingsGallery(): void {
     this.activeModal = 'gallery';
     this.actions.onOverlayStateChange(true);
+    this.updatePointerLockHint();
     const d = getDict();
     const unlocked = new Set<V2EndingCode>(getUnlockedEndings());
     const countText = d.v2.gallery.unlockedCount
@@ -1685,6 +1724,10 @@ export class UIManager {
                 </div>
               `;
             }).join('')}
+          </div>
+          <div class="modal-cobrand-footer">
+            ${getCoBrandingBadgeHtml(true)}
+            ${getCreatorCreditsHtml()}
           </div>
         </div>
       </div>
@@ -1724,6 +1767,10 @@ export class UIManager {
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn btn-primary" id="btn-end-again">${d.endings.stats.playAgain}</button>
             <button class="btn" id="btn-end-title">${d.endings.stats.returnToTitle}</button>
+          </div>
+          <div class="modal-cobrand-footer" style="align-items:flex-start">
+            ${getCoBrandingBadgeHtml(true)}
+            ${getCreatorCreditsHtml()}
           </div>
         </div>
       </div>

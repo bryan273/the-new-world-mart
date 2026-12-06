@@ -58,11 +58,18 @@ class SettingsStore {
     this.data = this.load();
   }
 
+  private clampSettings(next: GameSettings): GameSettings {
+    const sens = Number.isFinite(next.lookSensitivity)
+      ? Math.round(Math.max(0.25, Math.min(2.5, next.lookSensitivity)) * 100) / 100
+      : DEFAULT_SETTINGS.lookSensitivity;
+    return { ...next, lookSensitivity: sens };
+  }
+
   private load(): GameSettings {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+        return this.clampSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) });
       }
     } catch {
       // Ignore storage failures in restricted iframes
@@ -83,9 +90,15 @@ class SettingsStore {
   }
 
   public update(patch: Partial<GameSettings>): void {
-    this.data = { ...this.data, ...patch };
+    this.data = this.clampSettings({ ...this.data, ...patch });
     this.save();
     for (const cb of this.listeners) cb(this.data);
+  }
+
+  public adjustSensitivity(delta: number): number {
+    const next = Math.round(Math.max(0.25, Math.min(2.5, this.data.lookSensitivity + delta)) * 100) / 100;
+    this.update({ lookSensitivity: next });
+    return this.data.lookSensitivity;
   }
 
   public reset(): void {

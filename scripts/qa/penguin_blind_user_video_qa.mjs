@@ -144,6 +144,9 @@ async function launchBestBrowser() {
 async function auditHudOverlaps(page, labelPrefix) {
   const res = await page.evaluate(() => {
     const selectors = [
+      '.hud-box',
+      '.hud-toolbar',
+      '#pointer-lock-hint',
       '#hud-top-left',
       '#hud-toolbar',
       '#hud-waypoint',

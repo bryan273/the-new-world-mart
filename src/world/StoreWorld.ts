@@ -957,7 +957,33 @@ export class StoreWorld {
     return box;
   }
 
+  private readonly invisibleHitMat = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthWrite: false,
+    depthTest: false,
+  });
+
   public registerInteractable(entry: StoreInteractable): void {
+    const padSpecs: Partial<Record<StoreInteractable['kind'], [number, number, number, number]>> = {
+      item: [0.3, 0.3, 0.3, 0.09],
+      cash_tray: [0.42, 0.22, 0.36, 0.06],
+      scanner: [0.38, 0.26, 0.34, 0.08],
+      bag_stand: [0.44, 0.38, 0.38, 0.16],
+      reject_bell: [0.26, 0.22, 0.26, 0.06],
+      rulebook_prop: [0.38, 0.16, 0.44, 0.03],
+      blackout_flashlight: [0.32, 0.2, 0.32, 0.05],
+    };
+    const pad = padSpecs[entry.kind];
+    if (pad) {
+      const hitProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(pad[0], pad[1], pad[2]),
+        this.invisibleHitMat
+      );
+      hitProxy.position.set(0, pad[3], 0);
+      hitProxy.name = `__hit_proxy_${entry.id}`;
+      entry.object.add(hitProxy);
+    }
+
     entry.object.userData.interactableId = entry.id;
     entry.object.traverse((child) => {
       child.userData.interactableId = entry.id;

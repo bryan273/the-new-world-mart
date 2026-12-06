@@ -7,7 +7,7 @@ export const vi: LocaleDict = {
     play: 'Bắt Đầu Ca Đêm',
     continueShift: 'Tiếp Tục Ca Làm',
     settings: 'Cài Đặt',
-    controlsHint: 'WASD Di chuyển | Chuột Nhìn | E Tương tác | V Đèn UV | R Từ chối lịch sự | H Tủ chớp | Tab Quy tắc',
+    controlsHint: 'WASD Di chuyển | Chuột/Trackpad Nhìn ([ / ] Độ nhạy) | E/Nhấp Tương tác | Q/Chuột phải Zoom | V Đèn UV | R Từ chối lịch sự | H Tủ chớp | Tab Quy tắc',
     open24Hours: 'MỞ CỬA 24H · CHI NHÁNH #04',
   },
   settings: {
@@ -1129,7 +1129,7 @@ export const vi: LocaleDict = {
     branchTag: 'MỞ CỬA 24H · CHI NHÁNH #04',
     fullscreenBtn: 'Toàn Màn Hình [F11]',
     exitFullscreenBtn: 'Thoát Toàn Màn Hình',
-    pointerLockHint: 'Nhấp màn hình để khóa góc nhìn · Nhấn Esc để thả chuột bấm nút',
+    pointerLockHint: 'Nhấp khóa góc nhìn · [ / ] Độ nhạy · Esc',
     skipIntroBtn: 'Bỏ Qua Mở Đầu >>',
     introSubtitles: [
       'Đêm bão lúc 00:00. Bạn là Nhân viên #14, Lin Mo, một mình nhận ca tại Penguin Mart Chi Nhánh #04.',

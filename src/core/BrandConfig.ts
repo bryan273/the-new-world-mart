@@ -34,6 +34,31 @@ export function getPenguinEmblemSvg(size = 28): string {
   </svg>`;
 }
 
+export function getUnfoldiaLogoSvg(size = 18): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 120 120" aria-hidden="true" class="cobrand-svg">
+    <rect x="3" y="3" width="114" height="114" rx="26" fill="#1F2E8C" stroke="#7aa2ff" stroke-opacity="0.48" stroke-width="5"/>
+    <g transform="translate(60 61) scale(.74) translate(-60 -60)">
+      <path d="M20 12H46V68A14 14 0 0 0 74 68V38H100V68A40 40 0 0 1 20 68Z" fill="#FFFFFF"/>
+      <path d="M74 12L100 38V38.8H74Z" fill="#E2532A"/>
+    </g>
+  </svg>`;
+}
+
+export function getCoBrandingBadgeHtml(compact = false): string {
+  const iconSize = compact ? 16 : 19;
+  return `<div class="cobrand-badge ${compact ? 'cobrand-compact' : ''}" role="note" aria-label="Powered by Unfoldia Studio">
+    <span class="cobrand-prefix">Powered by</span>
+    <span class="cobrand-item cobrand-unfoldia">
+      ${getUnfoldiaLogoSvg(iconSize)}
+      <span class="cobrand-word-en">Unfoldia Studio</span>
+    </span>
+  </div>`;
+}
+
+export function getCreatorCreditsHtml(): string {
+  return `<div class="studio-credits-line">Created by Bryan Tjandra &amp; Phan Ngoc Anh · © 2026 Unfoldia Studio</div>`;
+}
+
 export function drawPenguinEmblem(
   ctx: CanvasRenderingContext2D,
   cx: number,

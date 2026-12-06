@@ -7,7 +7,7 @@ export const id: LocaleDict = {
     play: 'Mulai Shift Malam',
     continueShift: 'Lanjutkan Shift',
     settings: 'Pengaturan',
-    controlsHint: 'WASD Gerak | Mouse Lihat | E Interaksi | V Senter UV | R Tolak Sopan | H Lemari Kisi | Tab Aturan',
+    controlsHint: 'WASD Gerak | Mouse/Trackpad Lihat ([ / ] Sensitivitas) | E/Klik Interaksi | Q/Klik Kanan Zoom | V Senter UV | R Tolak Sopan | H Lemari Kisi | Tab Aturan',
     open24Hours: 'BUKA 24 JAM · CABANG #04',
   },
   settings: {
@@ -1129,7 +1129,7 @@ export const id: LocaleDict = {
     branchTag: 'BUKA 24 JAM · CABANG #04',
     fullscreenBtn: 'Layar Penuh [F11]',
     exitFullscreenBtn: 'Keluar Layar Penuh',
-    pointerLockHint: 'Klik layar untuk mengunci kamera · Tekan Esc untuk melepas kursor',
+    pointerLockHint: 'Klik kunci kamera · [ / ] Sens · Esc Menu',
     skipIntroBtn: 'Lewati Intro >>',
     introSubtitles: [
       'Badai tengah malam, 00:00. Kau adalah Kasir #14, Lin Mo, menjaga Penguin Mart Cabang #04 sendirian.',

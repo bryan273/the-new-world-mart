@@ -36,16 +36,22 @@ export class InteractionSystem {
       byId.set(entry.id, entry);
     }
 
-    // Priority #1: Active Objective Magnet (no pixel-hunting required when near & facing active task!)
+    // Priority #1: Active Objective / Counter Checkout Magnet (forgiving, zero pixel-hunting!)
     if (preferredTargetId) {
       const pref = byId.get(preferredTargetId);
       if (pref && pref.object.visible) {
         this.getObjectAimPoint(pref.object, this.tmpCenter);
         const dist = this.camPos.distanceTo(this.tmpCenter);
-        if (dist <= pref.range + 0.65) {
+        const isCounterStep =
+          pref.kind === 'item' ||
+          pref.kind === 'scanner' ||
+          pref.kind === 'bag_stand' ||
+          pref.kind === 'cash_tray';
+        const minDot = isCounterStep ? 0.64 : 0.74;
+        if (dist <= pref.range + 0.72) {
           this.toObj.copy(this.tmpCenter).sub(this.camPos).normalize();
           const dot = this.camDir.dot(this.toObj);
-          if (dot >= 0.76) {
+          if (dot >= minDot) {
             this.currentTarget = pref;
             return pref;
           }
@@ -53,15 +59,20 @@ export class InteractionSystem {
       }
     }
 
-    // Priority #2: Direct center raycast
+    // Priority #2: Direct center raycast (preferring physical props/items over NPC body behind counter)
     this.raycaster.setFromCamera(this.center, camera);
     const hits = this.raycaster.intersectObjects(targets, true);
+    let directNpcHit: StoreInteractable | null = null;
     for (const hit of hits) {
       const id = hit.object.userData.interactableId as string | undefined;
       if (!id) continue;
       const entry = byId.get(id);
       if (!entry) continue;
-      if (hit.distance <= entry.range) {
+      if (hit.distance <= entry.range + 0.22) {
+        if (entry.kind === 'npc') {
+          if (!directNpcHit) directNpcHit = entry;
+          continue;
+        }
         this.currentTarget = entry;
         return entry;
       }
@@ -74,11 +85,12 @@ export class InteractionSystem {
       if (!entry.object.visible) continue;
       this.getObjectAimPoint(entry.object, this.tmpCenter);
       const dist = this.camPos.distanceTo(this.tmpCenter);
-      if (dist > entry.range) continue;
+      if (dist > entry.range + 0.25) continue;
       this.toObj.copy(this.tmpCenter).sub(this.camPos).normalize();
       const dot = this.camDir.dot(this.toObj);
-      if (dot >= 0.81) {
-        const score = (dot - 0.81) * 4.0 - dist * 0.08;
+      if (dot >= 0.77) {
+        const npcPenalty = entry.kind === 'npc' ? 0.24 : 0;
+        const score = (dot - 0.77) * 4.2 - dist * 0.08 - npcPenalty;
         if (score > bestScore) {
           bestScore = score;
           best = entry;
@@ -86,8 +98,13 @@ export class InteractionSystem {
       }
     }
 
-    this.currentTarget = best;
-    return best;
+    if (best) {
+      this.currentTarget = best;
+      return best;
+    }
+
+    this.currentTarget = directNpcHit;
+    return directNpcHit;
   }
 
   public getTarget(): StoreInteractable | null {

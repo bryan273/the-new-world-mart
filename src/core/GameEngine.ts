@@ -273,6 +273,11 @@ export class GameEngine {
         this.ui.closeModal();
       }
     };
+    this.input.onAdjustSensitivity = (delta) => {
+      const next = settingsStore.adjustSensitivity(delta);
+      const d = getDict();
+      this.ui.showSubtitle(d.speakers.system, `${d.settings.sensitivity}: ${next.toFixed(2)}x`, 1600);
+    };
     this.input.onChoiceKey = (idx) => this.ui.selectChoiceIndex(idx);
     this.input.onUserGesture = () => this.audio.unlock();
     this.input.onPortraitChange = (blocked) => this.ui.setPortraitBlocked(blocked);
@@ -2593,7 +2598,7 @@ export class GameEngine {
           !this.player.isHiding &&
           (this.debugInspectOverride ||
             this.input.isRightMouseInspect() ||
-            (frame.inspecting && this.held === null));
+            frame.inspecting);
         this.state.inspectingCloseUp = wantCloseUp;
         this.player.setInspecting(wantCloseUp);
         this.player.setHorrorState(this.state.composure, this.player.isHiding);
@@ -2853,7 +2858,7 @@ export class GameEngine {
         highlightColor = 0xff9f43;
       }
     } else if (this.state.chapter === 'kopdes_queue') {
-      // On Shift 2+ without Assist Mode, hide hand-holding checkout step waypoints after shopper #1
+      // On Shift 2+ without Assist Mode, hide floating tutorial arrows after shopper #1 while keeping smart [E] checkout magnet active!
       const showCheckoutWaypoints =
         (this.state.shiftNumber || 1) <= 1 ||
         this.state.assistMode === true ||
@@ -2864,7 +2869,6 @@ export class GameEngine {
         label = d.props.fuseBreaker;
         highlightColor = 0xff5e57;
       } else if (
-        showCheckoutWaypoints &&
         shopper &&
         this.checkout.phase !== 'browsing' &&
         this.checkout.phase !== 'idle'
@@ -2874,7 +2878,7 @@ export class GameEngine {
           label = getLocale() === 'zh' ? '扫码器扫描 [E]' : 'Scan Item Here [E]';
           highlightColor = 0x5bff98;
         } else if (this.held?.item && this.held.item.scanned) {
-          // CRITICAL FIX: Direct post-scan guidance to put scanned item into the Plastic Bag!
+          // Direct post-scan guidance to put scanned item into the Plastic Bag!
           targetId = 'bag_stand';
           label = getLocale() === 'zh' ? '放入购物袋 [E]' : 'Put Scanned Item in Bag [E]';
           highlightColor = 0x52ffca;
@@ -2896,14 +2900,21 @@ export class GameEngine {
               : '[V] UV Check Cash, then [E] Take Cash';
           highlightColor = 0xb37cff;
         } else if (this.checkout.phase === 'awaiting_change') {
-          targetId = 'cash_tray';
-          label = getLocale() === 'zh' ? '按 [1]/[2]/[3] 找零' : 'Select Change [1] / [2] / [3]';
-          highlightColor = 0xffd166;
+          // Do NOT project a floating waypoint over the POS LCD while .change-strip [1]-[4] buttons are active!
+          targetId = null;
         } else if (this.checkout.phase === 'ready_to_hand_bag') {
           targetId = 'bag_stand';
           label = getLocale() === 'zh' ? '按 [E] 递出购物袋' : 'Hand Over Bag [E]';
           highlightColor = 0x52ffca;
         }
+      }
+
+      this.preferredTargetId = targetId;
+      if (!showCheckoutWaypoints && !this.state.blackoutActive) {
+        this.ui.updateWaypoint(0, 0, '', 0, false);
+        this.world.updateFloorGuideDots(this.player.position, null, this.elapsed);
+        this.world.updateTargetHighlight(null, this.elapsed);
+        return;
       }
     }
 
@@ -3587,6 +3598,9 @@ export class GameEngine {
         setHighestUnlockedShift(shiftNum);
         this.selectedShiftNumber = shiftNum;
         this.ui.setSelectedShift(shiftNum);
+        if (this.ui.getActiveModal() === 'title') {
+          this.ui.showTitle(loadCheckpoint() !== null);
+        }
       },
       triggerJumpscare: (
         actorId: ActorId = 'red_guest',
@@ -3617,6 +3631,166 @@ export class GameEngine {
         this.ui.setHudVisible(true);
         this.state.chapter = 'kopdes_queue';
         this.state.queueIndex = idx;
+        this.spawnNextQueueShopper();
+      },
+      spawnShowcaseProfile: (
+        preset:
+          | 'nv_student'
+          | 'blood_leaf_fake6'
+          | 'wet_clump'
+          | 'mother_phantom_child'
+          | 'cursed_mask_void'
+          | 'bait_switch_3am'
+          | 'duplicate_clerk'
+          | 'red_guest_lure'
+      ) => {
+        const presets: Record<typeof preset, ShopperProfile> = {
+          nv_student: {
+            id: 'sc_nv_student',
+            actorId: 'student',
+            isAnomaly: true,
+            tell: 'nv_invisible',
+            shopperKey: 'nvPhantom',
+            shiftMinute: 72,
+            aisleVisit: 'aisle2',
+            browseWaypoint: [2.2, 1.1],
+            items: ['item_noodles', 'item_water'],
+            itemPrices: [5, 5],
+            tenderedCash: 10,
+            expectedChange: 0,
+            uncannyBehavior: 'eye_lock_stare',
+            kickOutReaction: 'window_stare',
+            triggersEnvEvent: 'flying_goods',
+          },
+          blood_leaf_fake6: {
+            id: 'sc_blood_leaf_fake6',
+            actorId: 'polite',
+            isAnomaly: true,
+            tell: 'blood_leaf_money',
+            shopperKey: 'leafPayer',
+            shiftMinute: 145,
+            aisleVisit: 'aisle3',
+            browseWaypoint: [3.6, 0.8],
+            items: ['item_water'],
+            itemPrices: [5],
+            tenderedCash: 5,
+            expectedChange: 0,
+            uncannyBehavior: 'neck_twitch',
+            kickOutReaction: 'window_stare',
+            triggersEnvEvent: 'post_2am_phone',
+          },
+          wet_clump: {
+            id: 'sc_wet_clump',
+            actorId: 'polite',
+            isAnomaly: true,
+            tell: 'wet_clump',
+            shopperKey: 'blankStare',
+            shiftMinute: 162,
+            aisleVisit: 'aisle3',
+            browseWaypoint: [3.6, 0.8],
+            items: ['item_tea', 'item_snack'],
+            itemPrices: [5, 5],
+            tenderedCash: 10,
+            expectedChange: 0,
+            uncannyBehavior: 'neck_twitch',
+            hasWetClump: true,
+            kickOutReaction: 'window_stare',
+          },
+          mother_phantom_child: {
+            id: 'sc_mother_phantom_child',
+            actorId: 'mother',
+            companionActorId: 'child',
+            isAnomaly: true,
+            tell: 'phantom_child',
+            shopperKey: 'shroudCustomer',
+            shiftMinute: 180,
+            aisleVisit: 'aisle3',
+            browseWaypoint: [3.6, 1.5],
+            items: ['item_juice_1', 'item_juice_2'],
+            itemPrices: [5, 0],
+            tenderedCash: 10,
+            expectedChange: 0,
+            uncannyBehavior: 'hover_glide',
+            kickOutReaction: 'window_stare',
+            triggersEnvEvent: 'witching_3am',
+          },
+          cursed_mask_void: {
+            id: 'sc_cursed_mask_void',
+            actorId: 'wattan',
+            isAnomaly: true,
+            tell: 'cursed_mask_void',
+            shopperKey: 'blankStare',
+            shiftMinute: 155,
+            aisleVisit: 'aisle1',
+            browseWaypoint: [-0.9, 1.4],
+            items: ['item_coffee'],
+            itemPrices: [10],
+            tenderedCash: 20,
+            expectedChange: 10,
+            uncannyBehavior: 'neck_twitch',
+            maskVariant: 'blank_void',
+            kickOutReaction: 'window_stare',
+          },
+          bait_switch_3am: {
+            id: 'sc_bait_switch_3am',
+            actorId: 'student',
+            isAnomaly: true,
+            tell: 'bait_switch_3am',
+            shopperKey: 'hungryStudent',
+            shiftMinute: 185,
+            aisleVisit: 'aisle2',
+            browseWaypoint: [2.2, 1.1],
+            items: ['item_bread'],
+            itemPrices: [5],
+            tenderedCash: 10,
+            expectedChange: 5,
+            uncannyBehavior: 'eye_lock_stare',
+            kickOutReaction: 'glass_slam_return',
+          },
+          duplicate_clerk: {
+            id: 'sc_duplicate_clerk',
+            actorId: 'duplicate_clerk',
+            isAnomaly: true,
+            tell: 'back_head_twist',
+            shopperKey: 'backHead',
+            shiftMinute: 285,
+            aisleVisit: 'aisle2',
+            browseWaypoint: [2.2, 1.8],
+            items: ['item_noodles'],
+            itemPrices: [5],
+            tenderedCash: 10,
+            expectedChange: 5,
+            uncannyBehavior: 'head_snap_180',
+            kickOutReaction: 'glass_slam_return',
+          },
+          red_guest_lure: {
+            id: 'sc_red_guest_lure',
+            actorId: 'red_guest',
+            isAnomaly: true,
+            tell: 'full_name_lure',
+            shopperKey: 'nameCaller',
+            shiftMinute: 315,
+            aisleVisit: 'aisle1',
+            browseWaypoint: [-0.9, 2.0],
+            items: ['item_tea'],
+            itemPrices: [5],
+            tenderedCash: 10,
+            expectedChange: 5,
+            uncannyBehavior: 'hover_glide',
+            kickOutReaction: 'glass_slam_return',
+            reactionWindowSec: 15.0,
+          },
+        };
+        this.clearPendingTimeouts();
+        this.ui.closeModal();
+        this.ui.setHudVisible(true);
+        this.state.chapter = 'kopdes_queue';
+        if (this.activeShiftQueue.length === 0) {
+          this.activeShiftQueue = [...KOPDES_SHIFT_QUEUE];
+        }
+        const slot = Math.min(this.state.queueIndex, this.activeShiftQueue.length - 1);
+        this.state.queueIndex = Math.max(0, slot);
+        this.activeShiftQueue[this.state.queueIndex] = presets[preset];
         this.spawnNextQueueShopper();
       },
       fastArriveCounter: () => {
@@ -3669,11 +3843,38 @@ export class GameEngine {
       },
       toggleNightVision: () => this.toggleNightVision(),
       toggleHide: () => this.toggleHideUnderCounter(),
+      resetBreaker: () => {
+        if (this.ui.isModalOpen()) this.ui.closeModal();
+        if (this.state.blackoutActive) {
+          this.state.blackoutActive = false;
+          this.state.breakerTripped = false;
+          this.blackoutFailTimer = 0;
+          this.world.setMidShiftBlackout(false);
+          this.audio.playPowerUp();
+          this.actors.hide('watcher');
+          this.state.wagesEarned += 10;
+          this.state.evidence += 1;
+          this.ui.setAlert(null);
+        } else if (this.state.chapter === 'boss_lockdown' && this.state.breakerTripped) {
+          this.state.breakerTripped = false;
+          this.world.setLockdownMode(false, true);
+          this.audio.playPowerUp();
+          this.ui.setAlert(getDict().boss.phase2.registerObjective);
+        }
+      },
       restockAll: () => {
         this.state.shelfStock = { aisle1: 4, aisle2: 4, aisle3: 4 };
         this.world.syncShelfStockVisuals(this.state.shelfStock);
       },
-      teleport: (x: number, z: number, yaw = 0) => this.player.teleport(x, z, yaw, 0),
+      teleport: (x: number, z: number, yaw = 0, pitch = -0.05) =>
+        this.player.teleport(x, z, yaw, pitch),
+      setLookAngles: (yaw: number, pitch: number) => {
+        this.player.yaw = yaw;
+        this.player.pitch = Math.max(-1.32, Math.min(1.32, pitch));
+        this.camera.rotation.order = 'YXZ';
+        this.camera.rotation.y = this.player.yaw;
+        this.camera.rotation.x = this.player.pitch;
+      },
       setVars: (patch: Partial<ShiftSnapshot>) => Object.assign(this.state, patch),
       triggerRule: (id: RuleId) => this.triggerRuleViolation(id),
       recoverRule: (id: RuleId) => this.recoverRule(id),

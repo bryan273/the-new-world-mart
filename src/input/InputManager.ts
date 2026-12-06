@@ -15,6 +15,8 @@ export class InputManager {
   private pressed = new Set<string>();
   private lookDeltaX = 0;
   private lookDeltaY = 0;
+  private pointerSmoothX = 0;
+  private pointerSmoothY = 0;
   private smoothLookX = 0;
   private smoothLookY = 0;
   private isDragging = false;
@@ -31,6 +33,7 @@ export class InputManager {
   private joySprint = false;
   private uiSprint = false;
   private rightMouseInspect = false;
+  private keyQDownAt = 0;
 
   // Callbacks
   public onInteract?: () => void;
@@ -44,6 +47,7 @@ export class InputManager {
   public onToggleRulebook?: () => void;
   public onToggleCctv?: () => void;
   public onTogglePause?: () => void;
+  public onAdjustSensitivity?: (delta: number) => void;
   public onChoiceKey?: (index: number) => void;
   public onDigitKey?: (index: number) => void;
   public onPointerLockChange?: (locked: boolean) => void;
@@ -91,8 +95,17 @@ export class InputManager {
     }
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
+    this.pointerSmoothX = 0;
+    this.pointerSmoothY = 0;
     this.smoothLookX = 0;
     this.smoothLookY = 0;
+  }
+
+  private softCompressLookPx(px: number, knee = 38, maxEff = 78): number {
+    const abs = Math.abs(px);
+    if (abs <= knee) return px;
+    const compressed = Math.min(maxEff, knee + (abs - knee) * 0.42);
+    return px < 0 ? -compressed : compressed;
   }
 
   public isRightMouseInspect(): boolean {
@@ -285,23 +298,31 @@ export class InputManager {
     if (this.pressed.has('ArrowUp')) keyY -= keyLookSpeed * 0.78;
     if (this.pressed.has('ArrowDown')) keyY += keyLookSpeed * 0.78;
 
-    // Smooth arrow-key ramp while keeping mouse pointer-lock crisp and 1:1
+    // Smooth arrow-key ramp while filtering laptop trackpad / high-DPI micro-jitter cleanly
     this.smoothLookX = this.smoothLookX * 0.62 + keyX * 0.38;
     this.smoothLookY = this.smoothLookY * 0.62 + keyY * 0.38;
     if (Math.abs(this.smoothLookX) < 0.0001 && keyX === 0) this.smoothLookX = 0;
     if (Math.abs(this.smoothLookY) < 0.0001 && keyY === 0) this.smoothLookY = 0;
 
-    const rawX = this.lookDeltaX + this.smoothLookX;
-    const rawY = this.lookDeltaY + this.smoothLookY;
+    const clampedPtrX = Math.max(-0.14, Math.min(0.14, this.lookDeltaX));
+    const clampedPtrY = Math.max(-0.12, Math.min(0.12, this.lookDeltaY));
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
+
+    this.pointerSmoothX = this.pointerSmoothX * 0.34 + clampedPtrX * 0.66;
+    this.pointerSmoothY = this.pointerSmoothY * 0.34 + clampedPtrY * 0.66;
+    if (Math.abs(this.pointerSmoothX) < 0.00003 && clampedPtrX === 0) this.pointerSmoothX = 0;
+    if (Math.abs(this.pointerSmoothY) < 0.00003 && clampedPtrY === 0) this.pointerSmoothY = 0;
+
+    const rawX = this.pointerSmoothX + this.smoothLookX;
+    const rawY = this.pointerSmoothY + this.smoothLookY;
 
     const s = settingsStore.get();
     const sens = s.lookSensitivity;
     const inv = s.invertY ? -1 : 1;
 
-    const outX = Math.abs(rawX) < 0.00005 ? 0 : rawX * sens;
-    const outY = Math.abs(rawY) < 0.00005 ? 0 : rawY * sens * inv;
+    const outX = Math.abs(rawX) < 0.00004 ? 0 : rawX * sens;
+    const outY = Math.abs(rawY) < 0.00004 ? 0 : rawY * sens * inv;
 
     return {
       moveX,
@@ -399,8 +420,12 @@ export class InputManager {
     window.addEventListener('pointermove', (e) => {
       if (this.overlayOpen || this.portraitBlocked) return;
       if (this.pointerLocked) {
-        this.lookDeltaX += Math.max(-0.25, Math.min(0.25, e.movementX * 0.0024));
-        this.lookDeltaY += Math.max(-0.25, Math.min(0.25, e.movementY * 0.0024));
+        // Guard against Chromium/Windows transient cursor-recenter spikes (> 190px in 1 event)
+        if (Math.hypot(e.movementX, e.movementY) > 190) return;
+        const effX = this.softCompressLookPx(e.movementX, 38, 78);
+        const effY = this.softCompressLookPx(e.movementY, 34, 70);
+        this.lookDeltaX += Math.max(-0.14, Math.min(0.14, effX * 0.00172));
+        this.lookDeltaY += Math.max(-0.12, Math.min(0.12, effY * 0.00152));
         return;
       }
       if (this.isDragging && e.pointerId === this.dragPointerId) {
@@ -408,9 +433,13 @@ export class InputManager {
         const dy = e.clientY - this.lastDragY;
         this.lastDragX = e.clientX;
         this.lastDragY = e.clientY;
-        const factor = e.pointerType === 'touch' ? 0.005 : 0.0038;
-        this.lookDeltaX += Math.max(-0.25, Math.min(0.25, dx * factor));
-        this.lookDeltaY += Math.max(-0.25, Math.min(0.25, dy * factor));
+        if (Math.hypot(dx, dy) > 220) return;
+        const effX = this.softCompressLookPx(dx, 42, 84);
+        const effY = this.softCompressLookPx(dy, 38, 74);
+        const factorX = e.pointerType === 'touch' ? 0.0042 : 0.0024;
+        const factorY = e.pointerType === 'touch' ? 0.0036 : 0.0021;
+        this.lookDeltaX += Math.max(-0.16, Math.min(0.16, effX * factorX));
+        this.lookDeltaY += Math.max(-0.14, Math.min(0.14, effY * factorY));
       }
     });
 
@@ -490,17 +519,26 @@ export class InputManager {
       this.pressed.add(e.code);
 
       if (!e.repeat) {
+        if (e.code === 'KeyQ') this.keyQDownAt = performance.now();
         if (e.code === 'KeyE') this.onInteract?.();
-        if (e.code === 'KeyQ' || e.code === 'KeyG') this.onDrop?.();
+        if (e.code === 'KeyG') this.onDrop?.();
         if (e.code === 'KeyR') this.onPoliteRefusal?.();
         if (e.code === 'KeyV') this.onToggleUvLight?.();
         if (e.code === 'KeyH') this.onToggleHide?.();
-        if (e.code === 'KeyC') this.onToggleCctv?.();
+        if (e.code === 'BracketLeft') this.onAdjustSensitivity?.(-0.05);
+        if (e.code === 'BracketRight') this.onAdjustSensitivity?.(0.05);
       }
     });
 
     window.addEventListener('keyup', (e) => {
       this.pressed.delete(e.code);
+      if (e.code === 'KeyQ' && !this.overlayOpen && !this.portraitBlocked) {
+        const heldMs = performance.now() - this.keyQDownAt;
+        this.keyQDownAt = 0;
+        if (heldMs > 0 && heldMs < 240) {
+          this.onDrop?.();
+        }
+      }
     });
   }
 }

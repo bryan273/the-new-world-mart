@@ -7,7 +7,7 @@ export const en: LocaleDict = {
     play: 'Start Night Shift',
     continueShift: 'Continue Shift',
     settings: 'Settings',
-    controlsHint: 'WASD Move | Mouse Look | E Interact | V UV Penlight | R Polite Refusal | H Hide Cabinet | Tab Rules',
+    controlsHint: 'WASD Move | Mouse/Trackpad Look ([ / ] Sensitivity) | E/Click Interact | Q/RMB Zoom | V UV Light | R Polite Refusal | H Hide | Tab Rules',
     open24Hours: '24H OPEN · BRANCH #04',
   },
   settings: {
@@ -1129,7 +1129,7 @@ export const en: LocaleDict = {
     branchTag: '24H OPEN · BRANCH #04',
     fullscreenBtn: 'Fullscreen [F]',
     exitFullscreenBtn: 'Exit Fullscreen',
-    pointerLockHint: 'Click screen to lock camera · Press Esc to free cursor for buttons',
+    pointerLockHint: 'Click to lock look · [ / ] Sens · Esc Menu',
     skipIntroBtn: 'Skip Intro >>',
     introSubtitles: [
       'Typhoon midnight, 00:00. You step out of the storm into Penguin Mart Branch #04 for the double-pay graveyard shift.',
